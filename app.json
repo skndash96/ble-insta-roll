@@ -12,7 +12,11 @@
       "backgroundColor": "#ffffff"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSBluetoothAlwaysUsageDescription": "This app uses Bluetooth to find and connect to devices for the attendance system.",
+        "NSBluetoothPeripheralUsageDescription": "This app uses Bluetooth to broadcast as a peripheral for the attendance system."
+      }
     },
     "android": {
       "adaptiveIcon": {
