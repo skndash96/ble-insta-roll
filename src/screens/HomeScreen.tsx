@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, Button, ScrollView, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
 import BleModule from '../../modules/ble-module';
 import { useNavigation } from '@react-navigation/native';
 import { EventSubscription } from 'expo-modules-core';
@@ -88,17 +88,23 @@ export default function HomeScreen() {
   return (
     <View style={styles.container}>
       <View style={styles.buttonContainer}>
-        <Button 
-          title={isScanning ? "Stop Master (Scan)" : "Start Master (Scan)"} 
-          onPress={toggleMaster} 
-          color={isScanning ? "red" : "#007AFF"}
-        />
+        <TouchableOpacity
+          style={[styles.button, isScanning ? styles.buttonDanger : styles.buttonPrimary]}
+          onPress={toggleMaster}
+        >
+          <Text style={styles.buttonText}>
+            {isScanning ? "Stop Master (Scan)" : "Start Master (Scan)"}
+          </Text>
+        </TouchableOpacity>
         <View style={styles.spacer} />
-        <Button 
-          title={isAdvertising ? "Stop Slave (Broadcast)" : "Start Slave (Broadcast)"} 
+        <TouchableOpacity
+          style={[styles.button, isAdvertising ? styles.buttonDanger : styles.buttonPrimary]}
           onPress={toggleSlave}
-          color={isAdvertising ? "red" : "#007AFF"} 
-        />
+        >
+          <Text style={styles.buttonText}>
+            {isAdvertising ? "Stop Slave (Broadcast)" : "Start Slave (Broadcast)"}
+          </Text>
+        </TouchableOpacity>
       </View>
 
       <Text style={styles.logTitle}>Event Logs:</Text>
@@ -121,6 +127,23 @@ const styles = StyleSheet.create({
   },
   buttonContainer: {
     marginBottom: 20,
+  },
+  button: {
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  buttonPrimary: {
+    backgroundColor: '#007AFF',
+  },
+  buttonDanger: {
+    backgroundColor: 'red',
+  },
+  buttonText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
   },
   spacer: {
     height: 10,
