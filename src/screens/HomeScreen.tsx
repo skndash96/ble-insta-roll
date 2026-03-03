@@ -9,13 +9,21 @@ export default function HomeScreen() {
   const [isAdvertising, setIsAdvertising] = useState(false);
   const [subscription, setSubscription] = useState<EventSubscription | null>(null);
   const [isSupported, setIsSupported] = useState<boolean | null>(null);
+  const [permissionsGranted, setPermissionsGranted] = useState<boolean | null>(null);
   const scrollViewRef = useRef<ScrollView>(null);
 
   useEffect(() => {
     const initBle = async () => {
       try {
-        await BleModule.requestPermissions();
-        addLog('BLE Permissions requested.');
+        const isGranted = await BleModule.requestPermissions();
+        setPermissionsGranted(isGranted);
+        
+        if (!isGranted) {
+          addLog('Error: Bluetooth permissions denied.');
+          return; // Stop initialization loop
+        }
+        
+        addLog('BLE Permissions granted.');
         
         // Check for extended advertising support
         const supported = await BleModule.isExtendedAdvertisingSupported();
@@ -115,6 +123,20 @@ export default function HomeScreen() {
         </Text>
         <Text style={styles.unsupportedText}>
           This app requires this feature to broadcast large packets reliably.
+        </Text>
+      </View>
+    );
+  }
+
+  if (permissionsGranted === false) {
+    return (
+      <View style={styles.unsupportedContainer}>
+        <Text style={styles.unsupportedTitle}>Permissions Denied</Text>
+        <Text style={styles.unsupportedText}>
+          The app requires Bluetooth and Location permissions to function.
+        </Text>
+        <Text style={styles.unsupportedText}>
+          Please enable them in your device settings and restart the app.
         </Text>
       </View>
     );

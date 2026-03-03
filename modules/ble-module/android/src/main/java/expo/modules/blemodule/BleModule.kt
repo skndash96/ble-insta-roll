@@ -13,11 +13,8 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.ParcelUuid
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -46,9 +43,9 @@ class BleModule : Module() {
     }
 
     AsyncFunction("requestPermissions") { promise: Promise ->
-      val activity = appContext.currentActivity
-      if (activity == null) {
-        promise.reject("ERR_NO_ACTIVITY", "Current activity not found", null)
+      val permissionsManager = appContext.permissions
+      if (permissionsManager == null) {
+        promise.reject("ERR_NO_PERMISSIONS", "Permissions module not found", null)
         return@AsyncFunction
       }
 
@@ -63,17 +60,17 @@ class BleModule : Module() {
       }
       permissions.add(Manifest.permission.ACCESS_FINE_LOCATION)
 
-      val notGranted =
-              permissions.filter {
-                ContextCompat.checkSelfPermission(activity, it) != PackageManager.PERMISSION_GRANTED
-              }
-
-      if (notGranted.isEmpty()) {
-        promise.resolve(true)
-      } else {
-        ActivityCompat.requestPermissions(activity, notGranted.toTypedArray(), 1)
-        promise.resolve(true)
-      }
+      permissionsManager.askForPermissions(
+              { permissionsResponse ->
+                val allGranted =
+                        permissionsResponse.all {
+                          it.value.status ==
+                                  expo.modules.interfaces.permissions.PermissionsStatus.GRANTED
+                        }
+                promise.resolve(allGranted)
+              },
+              *permissions.toTypedArray()
+      )
     }
 
     AsyncFunction("isExtendedAdvertisingSupported") { promise: Promise ->
