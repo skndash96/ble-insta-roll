@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Alert } from 'react-native';
 import BleModule from '../../modules/ble-module';
 import { useNavigation } from '@react-navigation/native';
@@ -9,6 +9,7 @@ export default function HomeScreen() {
   const [isScanning, setIsScanning] = useState(false);
   const [isAdvertising, setIsAdvertising] = useState(false);
   const [subscription, setSubscription] = useState<EventSubscription | null>(null);
+  const scrollViewRef = useRef<ScrollView>(null);
 
   useEffect(() => {
     const initBle = async () => {
@@ -119,7 +120,12 @@ export default function HomeScreen() {
       </View>
 
       <Text style={styles.logTitle}>Event Logs:</Text>
-      <ScrollView style={styles.logContainer} contentContainerStyle={styles.logContent}>
+      <ScrollView 
+        style={styles.logContainer} 
+        contentContainerStyle={styles.logContent}
+        ref={scrollViewRef}
+        onContentSizeChange={() => scrollViewRef.current?.scrollToEnd({ animated: true })}
+      >
         {logs.map((log, index) => (
           <Text key={index} style={styles.logText}>
             {log}
@@ -172,6 +178,7 @@ const styles = StyleSheet.create({
   },
   logContent: {
     flexGrow: 1,
+    paddingBottom: 20,
   },
   logText: {
     fontFamily: 'monospace',
