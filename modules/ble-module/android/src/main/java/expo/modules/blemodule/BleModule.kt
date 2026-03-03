@@ -16,9 +16,9 @@ import android.os.Build
 import android.os.ParcelUuid
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
-import expo.modules.kotlin.Promise
 import java.util.UUID
 
 class BleModule : Module() {
@@ -33,10 +33,12 @@ class BleModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("BleModule")
 
-    Events("onPacketReceived")
+    Events("onPacketReceived", "onBleError")
 
     OnCreate {
-      val bluetoothManager = appContext.reactContext?.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+      val bluetoothManager =
+              appContext.reactContext?.getSystemService(Context.BLUETOOTH_SERVICE) as?
+                      BluetoothManager
       bluetoothAdapter = bluetoothManager?.adapter
     }
 
@@ -58,9 +60,10 @@ class BleModule : Module() {
       }
       permissions.add(Manifest.permission.ACCESS_FINE_LOCATION)
 
-      val notGranted = permissions.filter {
-        ContextCompat.checkSelfPermission(activity, it) != PackageManager.PERMISSION_GRANTED
-      }
+      val notGranted =
+              permissions.filter {
+                ContextCompat.checkSelfPermission(activity, it) != PackageManager.PERMISSION_GRANTED
+              }
 
       if (notGranted.isEmpty()) {
         promise.resolve(true)
@@ -78,35 +81,44 @@ class BleModule : Module() {
           return@AsyncFunction
         }
 
-        val settings = AdvertiseSettings.Builder()
-          .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
-          .setConnectable(false)
-          .build()
+        val settings =
+                AdvertiseSettings.Builder()
+                        .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
+                        .setConnectable(false)
+                        .build()
 
         val buffer = ByteArray(1)
         buffer[0] = slaveId.toByte()
 
-        val data = AdvertiseData.Builder()
-          .setIncludeDeviceName(false)
-          .addServiceUuid(ParcelUuid(SERVICE_UUID))
-          .addManufacturerData(MANUFACTURER_ID, buffer)
-          .build()
+        val data =
+                AdvertiseData.Builder()
+                        .setIncludeDeviceName(false)
+                        .addServiceUuid(ParcelUuid(SERVICE_UUID))
+                        .addManufacturerData(MANUFACTURER_ID, buffer)
+                        .build()
 
-        advertiseCallback = object : AdvertiseCallback() {
-          override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
-            super.onStartSuccess(settingsInEffect)
-          }
+        advertiseCallback =
+                object : AdvertiseCallback() {
+                  override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
+                    super.onStartSuccess(settingsInEffect)
+                    promise.resolve(true)
+                  }
 
-          override fun onStartFailure(errorCode: Int) {
-            super.onStartFailure(errorCode)
-            System.err.println("Advertising failed: $errorCode")
-          }
-        }
+                  override fun onStartFailure(errorCode: Int) {
+                    super.onStartFailure(errorCode)
+                    val errorMsg = "Advertising failed with error code: $errorCode"
+                    System.err.println(errorMsg)
+                    promise.reject("ERR_ADV_FAIL", errorMsg, null)
+                    sendEvent("onBleError", mapOf("message" to errorMsg, "code" to "ERR_ADV_FAIL"))
+                    advertiseCallback = null
+                  }
+                }
 
         advertiser.startAdvertising(settings, data, advertiseCallback)
-        promise.resolve(true)
       } catch (e: Exception) {
-        promise.reject("ERR_ADV", e.message, e)
+        val errorMsg = e.message ?: "Unknown error"
+        promise.reject("ERR_ADV_EXC", errorMsg, e)
+        sendEvent("onBleError", mapOf("message" to errorMsg, "code" to "ERR_ADV_EXC"))
       }
     }
 
@@ -131,27 +143,37 @@ class BleModule : Module() {
           return@AsyncFunction
         }
 
-        val settings = ScanSettings.Builder()
-          .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
-          .build()
+        val settings =
+                ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
 
-        scanCallback = object : ScanCallback() {
-          override fun onScanResult(callbackType: Int, result: ScanResult?) {
-            super.onScanResult(callbackType, result)
-            result?.scanRecord?.let { record ->
-              val mfData = record.getManufacturerSpecificData(MANUFACTURER_ID)
-              if (mfData != null && mfData.isNotEmpty()) {
-                val slaveId = mfData[0].toInt() and 0xFF
-                sendEvent("onPacketReceived", mapOf("slaveId" to slaveId))
-              }
-            }
-          }
-        }
+        scanCallback =
+                object : ScanCallback() {
+                  override fun onScanFailed(errorCode: Int) {
+                    super.onScanFailed(errorCode)
+                    val errorMsg = "Scan failed with error code: $errorCode"
+                    System.err.println(errorMsg)
+                    sendEvent("onBleError", mapOf("message" to errorMsg, "code" to "ERR_SCAN_FAIL"))
+                    scanCallback = null
+                  }
+
+                  override fun onScanResult(callbackType: Int, result: ScanResult?) {
+                    super.onScanResult(callbackType, result)
+                    result?.scanRecord?.let { record ->
+                      val mfData = record.getManufacturerSpecificData(MANUFACTURER_ID)
+                      if (mfData != null && mfData.isNotEmpty()) {
+                        val slaveId = mfData[0].toInt() and 0xFF
+                        sendEvent("onPacketReceived", mapOf("slaveId" to slaveId))
+                      }
+                    }
+                  }
+                }
 
         scanner.startScan(null, settings, scanCallback)
         promise.resolve(true)
       } catch (e: Exception) {
-        promise.reject("ERR_SCAN", e.message, e)
+        val errorMsg = e.message ?: "Unknown error"
+        promise.reject("ERR_SCAN_EXC", errorMsg, e)
+        sendEvent("onBleError", mapOf("message" to errorMsg, "code" to "ERR_SCAN_EXC"))
       }
     }
 

@@ -13,7 +13,7 @@ public class BleModule: Module, CBCentralManagerDelegate, CBPeripheralManagerDel
 
   public func definition() -> ModuleDefinition {
     Name("BleModule")
-    Events("onPacketReceived")
+    Events("onPacketReceived", "onBleError")
 
     AsyncFunction("requestPermissions") { (promise: Promise) in
       // iOS permissions are handled automatically via Info.plist and system prompts
@@ -68,7 +68,18 @@ public class BleModule: Module, CBCentralManagerDelegate, CBPeripheralManagerDel
     ]
     
     pm.startAdvertising(advertisementData)
-    self.startAdvertisingPromise?.resolve(true)
+  }
+
+  public func peripheralManagerDidStartAdvertising(_ peripheral: CBPeripheralManager, error: Error?) {
+    if let error = error {
+      self.startAdvertisingPromise?.reject("ERR_ADV_FAIL", "Advertising failed: \(error.localizedDescription)")
+      self.sendEvent("onBleError", [
+        "message": "Advertising failed: \(error.localizedDescription)",
+        "code": "ERR_ADV_FAIL"
+      ])
+    } else {
+      self.startAdvertisingPromise?.resolve(true)
+    }
     self.startAdvertisingPromise = nil
   }
 

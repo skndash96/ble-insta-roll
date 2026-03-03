@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Alert } from 'react-native';
 import BleModule from '../../modules/ble-module';
 import { useNavigation } from '@react-navigation/native';
 import { EventSubscription } from 'expo-modules-core';
@@ -17,15 +17,22 @@ export default function HomeScreen() {
         addLog('BLE Permissions requested.');
       } catch (e: any) {
         addLog(`Permission error: ${e.message}`);
+        Alert.alert('Permission Error', e.message);
       }
     };
     initBle();
+
+    const errorSub = BleModule.addListener('onBleError', (event) => {
+      addLog(`[BLE Error] ${event.code}: ${event.message}`);
+      Alert.alert('BLE Error', `${event.code}\n${event.message}`);
+    });
 
     return () => {
       // Cleanup on unmount
       if (isScanning) BleModule.stopScanning();
       if (isAdvertising) BleModule.stopAdvertising();
       if (subscription) subscription.remove();
+      errorSub.remove();
     };
   }, []);
 
@@ -45,6 +52,7 @@ export default function HomeScreen() {
         addLog('Stopped scanning.');
       } catch (e: any) {
         addLog(`Error stopping scan: ${e.message}`);
+        Alert.alert('Scan Stop Error', e.message);
       }
     } else {
       try {
@@ -59,6 +67,7 @@ export default function HomeScreen() {
         setSubscription(sub);
       } catch (e: any) {
         addLog(`Error starting scan: ${e.message}`);
+        Alert.alert('Scan Start Error', e.message);
       }
     }
   };
@@ -71,6 +80,7 @@ export default function HomeScreen() {
         addLog('Stopped advertising.');
       } catch (e: any) {
         addLog(`Error stopping advertising: ${e.message}`);
+        Alert.alert('Advertising Stop Error', e.message);
       }
     } else {
       try {
@@ -81,6 +91,7 @@ export default function HomeScreen() {
         addLog('Started advertising successfully.');
       } catch (e: any) {
         addLog(`Error starting advertising: ${e.message}`);
+        Alert.alert('Advertising Start Error', e.message);
       }
     }
   };
