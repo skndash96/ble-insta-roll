@@ -6,7 +6,9 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.AdvertiseCallback
 import android.bluetooth.le.AdvertiseData
-import android.bluetooth.le.AdvertiseSettings
+import android.bluetooth.le.AdvertisingSet
+import android.bluetooth.le.AdvertisingSetCallback
+import android.bluetooth.le.AdvertisingSetParameters
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
@@ -28,6 +30,7 @@ class BleModule : Module() {
   private var bluetoothAdapter: BluetoothAdapter? = null
   private var scanCallback: ScanCallback? = null
   private var advertiseCallback: AdvertiseCallback? = null
+  private var advertisingSetCallback: AdvertisingSetCallback? = null
 
   @SuppressLint("MissingPermission")
   override fun definition() = ModuleDefinition {
@@ -73,6 +76,15 @@ class BleModule : Module() {
       }
     }
 
+    AsyncFunction("isExtendedAdvertisingSupported") { promise: Promise ->
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val supported = bluetoothAdapter?.isLeExtendedAdvertisingSupported == true
+        promise.resolve(supported)
+      } else {
+        promise.resolve(false)
+      }
+    }
+
     AsyncFunction("startAdvertising") { slaveId: Int, promise: Promise ->
       try {
         val advertiser = bluetoothAdapter?.bluetoothLeAdvertiser
@@ -81,40 +93,69 @@ class BleModule : Module() {
           return@AsyncFunction
         }
 
-        val settings =
-                AdvertiseSettings.Builder()
-                        .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
-                        .setConnectable(false)
-                        .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                        bluetoothAdapter?.isLeExtendedAdvertisingSupported == true
+        ) {
+          val parameters =
+                  AdvertisingSetParameters.Builder()
+                          .setLegacyMode(false)
+                          .setConnectable(false)
+                          .setInterval(AdvertisingSetParameters.INTERVAL_LOW)
+                          .setTxPowerLevel(AdvertisingSetParameters.TX_POWER_HIGH)
+                          .build()
 
-        val buffer = ByteArray(1)
-        buffer[0] = slaveId.toByte()
+          val buffer = ByteArray(1)
+          buffer[0] = slaveId.toByte()
 
-        val data =
-                AdvertiseData.Builder()
-                        .setIncludeDeviceName(false)
-                        .addServiceUuid(ParcelUuid(SERVICE_UUID))
-                        .addManufacturerData(MANUFACTURER_ID, buffer)
-                        .build()
+          val data =
+                  AdvertiseData.Builder()
+                          .setIncludeDeviceName(false)
+                          .addServiceUuid(ParcelUuid(SERVICE_UUID))
+                          .addManufacturerData(MANUFACTURER_ID, buffer)
+                          .build()
 
-        advertiseCallback =
-                object : AdvertiseCallback() {
-                  override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
-                    super.onStartSuccess(settingsInEffect)
-                    promise.resolve(true)
+          advertisingSetCallback =
+                  object : AdvertisingSetCallback() {
+                    override fun onAdvertisingSetStarted(
+                            advertisingSet: AdvertisingSet?,
+                            txPower: Int,
+                            status: Int
+                    ) {
+                      super.onAdvertisingSetStarted(advertisingSet, txPower, status)
+                      if (status == AdvertisingSetCallback.ADVERTISE_SUCCESS) {
+                        promise.resolve(true)
+                      } else {
+                        val errorMsg = "Extended Advertising failed with status: $status"
+                        System.err.println(errorMsg)
+                        promise.reject("ERR_ADV_FAIL", errorMsg, null)
+                        sendEvent(
+                                "onBleError",
+                                mapOf("message" to errorMsg, "code" to "ERR_ADV_FAIL")
+                        )
+                        advertisingSetCallback = null
+                      }
+                    }
+
+                    override fun onAdvertisingSetStopped(advertisingSet: AdvertisingSet?) {
+                      super.onAdvertisingSetStopped(advertisingSet)
+                    }
                   }
 
-                  override fun onStartFailure(errorCode: Int) {
-                    super.onStartFailure(errorCode)
-                    val errorMsg = "Advertising failed with error code: $errorCode"
-                    System.err.println(errorMsg)
-                    promise.reject("ERR_ADV_FAIL", errorMsg, null)
-                    sendEvent("onBleError", mapOf("message" to errorMsg, "code" to "ERR_ADV_FAIL"))
-                    advertiseCallback = null
-                  }
-                }
-
-        advertiser.startAdvertising(settings, data, advertiseCallback)
+          advertiser.startAdvertisingSet(parameters, data, null, null, null, advertisingSetCallback)
+        } else {
+          promise.reject(
+                  "ERR_UNSUPPORTED",
+                  "Extended advertising not supported on this device",
+                  null
+          )
+          sendEvent(
+                  "onBleError",
+                  mapOf(
+                          "message" to "Extended advertising not supported on this device",
+                          "code" to "ERR_UNSUPPORTED"
+                  )
+          )
+        }
       } catch (e: Exception) {
         val errorMsg = e.message ?: "Unknown error"
         promise.reject("ERR_ADV_EXC", errorMsg, e)
@@ -128,6 +169,10 @@ class BleModule : Module() {
         if (advertiseCallback != null) {
           advertiser?.stopAdvertising(advertiseCallback)
           advertiseCallback = null
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && advertisingSetCallback != null) {
+          advertiser?.stopAdvertisingSet(advertisingSetCallback)
+          advertisingSetCallback = null
         }
         promise.resolve(true)
       } catch (e: Exception) {

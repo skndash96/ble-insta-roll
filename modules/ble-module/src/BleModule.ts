@@ -4,6 +4,7 @@ import { BleModuleEvents } from './BleModule.types';
 
 declare class BleModule extends NativeModule<BleModuleEvents> {
   requestPermissions(): Promise<boolean>;
+  isExtendedAdvertisingSupported(): Promise<boolean>;
   startAdvertising(slaveId: number): Promise<boolean>;
   stopAdvertising(): Promise<boolean>;
   startScanning(): Promise<boolean>;

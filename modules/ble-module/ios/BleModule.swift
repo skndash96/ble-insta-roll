@@ -20,6 +20,15 @@ public class BleModule: Module, CBCentralManagerDelegate, CBPeripheralManagerDel
       promise.resolve(true)
     }
 
+    AsyncFunction("isExtendedAdvertisingSupported") { (promise: Promise) in
+      if #available(iOS 13.0, *) {
+        let supported = CBCentralManager.supports(.extendedScanAndConnect)
+        promise.resolve(supported)
+      } else {
+        promise.resolve(false)
+      }
+    }
+
     AsyncFunction("startAdvertising") { (slaveId: Int, promise: Promise) in
       self.currentSlaveId = UInt8(slaveId & 0xFF)
       self.startAdvertisingPromise = promise

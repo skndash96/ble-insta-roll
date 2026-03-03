@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Alert } from 'react-native';
 import BleModule from '../../modules/ble-module';
-import { useNavigation } from '@react-navigation/native';
 import { EventSubscription } from 'expo-modules-core';
 
 export default function HomeScreen() {
@@ -9,6 +8,7 @@ export default function HomeScreen() {
   const [isScanning, setIsScanning] = useState(false);
   const [isAdvertising, setIsAdvertising] = useState(false);
   const [subscription, setSubscription] = useState<EventSubscription | null>(null);
+  const [isSupported, setIsSupported] = useState<boolean | null>(null);
   const scrollViewRef = useRef<ScrollView>(null);
 
   useEffect(() => {
@@ -16,9 +16,18 @@ export default function HomeScreen() {
       try {
         await BleModule.requestPermissions();
         addLog('BLE Permissions requested.');
+        
+        // Check for extended advertising support
+        const supported = await BleModule.isExtendedAdvertisingSupported();
+        setIsSupported(supported);
+        if (!supported) {
+          addLog('Error: Extended Advertising is NOT supported on this device.');
+        } else {
+          addLog('Extended Advertising is supported.');
+        }
       } catch (e: any) {
-        addLog(`Permission error: ${e.message}`);
-        Alert.alert('Permission Error', e.message);
+        addLog(`Init error: ${e.message}`);
+        Alert.alert('Init Error', e.message);
       }
     };
     initBle();
@@ -96,6 +105,20 @@ export default function HomeScreen() {
       }
     }
   };
+
+  if (isSupported === false) {
+    return (
+      <View style={styles.unsupportedContainer}>
+        <Text style={styles.unsupportedTitle}>Unsupported Device</Text>
+        <Text style={styles.unsupportedText}>
+          Your device does not support Bluetooth LE Extended Advertising.
+        </Text>
+        <Text style={styles.unsupportedText}>
+          This app requires this feature to broadcast large packets reliably.
+        </Text>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
@@ -185,5 +208,24 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginBottom: 4,
     color: '#333',
+  },
+  unsupportedContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+    backgroundColor: '#fff',
+  },
+  unsupportedTitle: {
+    fontSize: 22,
+    fontWeight: 'bold',
+    color: '#D32F2F',
+    marginBottom: 16,
+  },
+  unsupportedText: {
+    fontSize: 16,
+    textAlign: 'center',
+    color: '#555',
+    marginBottom: 8,
   },
 });
