@@ -47,8 +47,8 @@ export default function HomeScreen() {
 
     return () => {
       // Cleanup on unmount
-      if (isScanning) BleModule.stopScanning();
-      if (isAdvertising) BleModule.stopAdvertising();
+      if (isScanning) BleModule.stopMasterFlow();
+      if (isAdvertising) BleModule.stopSlaveFlow();
       if (subscription) subscription.remove();
       errorSub.remove();
     };
@@ -58,34 +58,38 @@ export default function HomeScreen() {
     setLogs((prev) => [...prev, `[${new Date().toLocaleTimeString()}] ${message}`]);
   };
 
+  const MOCK_SESSION_ID = "123e4567-e89b-12d3-a456-426614174000";
+  const MOCK_SLAVE_COUNT = 5;
+  const generateMockHash = () => Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+
   const toggleMaster = async () => {
     if (isScanning) {
       try {
-        await BleModule.stopScanning();
+        await BleModule.stopMasterFlow();
         if (subscription) {
           subscription.remove();
           setSubscription(null);
         }
         setIsScanning(false);
-        addLog('Stopped scanning.');
+        addLog('Stopped master flow.');
       } catch (e: any) {
-        addLog(`Error stopping scan: ${e.message}`);
-        Alert.alert('Scan Stop Error', e.message);
+        addLog(`Error stopping master: ${e.message}`);
+        Alert.alert('Master Stop Error', e.message);
       }
     } else {
       try {
-        addLog('Starting Master (Scan)...');
-        await BleModule.startScanning();
+        addLog('Starting Master Flow...');
+        await BleModule.startMasterFlow(MOCK_SESSION_ID, Date.now(), Date.now() + 60000, MOCK_SLAVE_COUNT);
         setIsScanning(true);
-        addLog('Started scanning successfully.');
+        addLog('Started master flow successfully.');
         
         const sub = BleModule.addListener('onPacketReceived', (event) => {
-          addLog(`Packet received: ID ${event.slaveId}`);
+          addLog(`Packet received: Index ${event.index} / Hash ${event.slaveId.substring(0, 8)}...`);
         });
         setSubscription(sub);
       } catch (e: any) {
-        addLog(`Error starting scan: ${e.message}`);
-        Alert.alert('Scan Start Error', e.message);
+        addLog(`Error starting master: ${e.message}`);
+        Alert.alert('Master Start Error', e.message);
       }
     }
   };
@@ -93,23 +97,37 @@ export default function HomeScreen() {
   const toggleSlave = async () => {
     if (isAdvertising) {
       try {
-        await BleModule.stopAdvertising();
+        await BleModule.stopSlaveFlow();
+        if (subscription) {
+          subscription.remove();
+          setSubscription(null);
+        }
         setIsAdvertising(false);
-        addLog('Stopped advertising.');
+        addLog('Stopped slave flow.');
       } catch (e: any) {
-        addLog(`Error stopping advertising: ${e.message}`);
-        Alert.alert('Advertising Stop Error', e.message);
+        addLog(`Error stopping slave: ${e.message}`);
+        Alert.alert('Slave Stop Error', e.message);
       }
     } else {
       try {
-        const randomId = Math.floor(Math.random() * 100);
-        addLog(`Starting Slave (Broadcast) with ID ${randomId}...`);
-        await BleModule.startAdvertising(randomId);
+        const randomHash = generateMockHash();
+        const randIndex = Math.floor(Math.random() * MOCK_SLAVE_COUNT);
+        addLog(`Starting Slave Flow (Index ${randIndex}, Hash ${randomHash.substring(0, 8)}...)...`);
+        
+        const sub = BleModule.addListener('onSlaveAcked', (event) => {
+          addLog(`Slave Acked! Master recognized index ${event.index}.`);
+          setIsAdvertising(false);
+          sub.remove();
+          setSubscription(null);
+        });
+        setSubscription(sub);
+
+        await BleModule.startSlaveFlow(MOCK_SESSION_ID, randomHash, randIndex);
         setIsAdvertising(true);
-        addLog('Started advertising successfully.');
+        addLog('Started slave flow successfully.');
       } catch (e: any) {
-        addLog(`Error starting advertising: ${e.message}`);
-        Alert.alert('Advertising Start Error', e.message);
+        addLog(`Error starting slave: ${e.message}`);
+        Alert.alert('Slave Start Error', e.message);
       }
     }
   };

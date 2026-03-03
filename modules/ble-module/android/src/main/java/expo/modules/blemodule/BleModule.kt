@@ -5,16 +5,10 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.AdvertiseCallback
-import android.bluetooth.le.AdvertiseData
-import android.bluetooth.le.AdvertisingSet
 import android.bluetooth.le.AdvertisingSetCallback
-import android.bluetooth.le.AdvertisingSetParameters
 import android.bluetooth.le.ScanCallback
-import android.bluetooth.le.ScanResult
-import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.os.Build
-import android.os.ParcelUuid
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -28,6 +22,9 @@ class BleModule : Module() {
   private var scanCallback: ScanCallback? = null
   private var advertiseCallback: AdvertiseCallback? = null
   private var advertisingSetCallback: AdvertisingSetCallback? = null
+
+  private var masterManager: MasterManager? = null
+  private var slaveManager: SlaveManager? = null
 
   @SuppressLint("MissingPermission")
   override fun definition() = ModuleDefinition {
@@ -82,154 +79,37 @@ class BleModule : Module() {
       }
     }
 
-    AsyncFunction("startAdvertising") { slaveId: Int, promise: Promise ->
-      try {
-        val advertiser = bluetoothAdapter?.bluetoothLeAdvertiser
-        if (advertiser == null) {
-          promise.reject("ERR_BLE", "Bluetooth LE Advertiser not available", null)
-          return@AsyncFunction
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                        bluetoothAdapter?.isLeExtendedAdvertisingSupported == true
-        ) {
-          val parameters =
-                  AdvertisingSetParameters.Builder()
-                          .setLegacyMode(false)
-                          .setConnectable(false)
-                          .setInterval(AdvertisingSetParameters.INTERVAL_LOW)
-                          .setTxPowerLevel(AdvertisingSetParameters.TX_POWER_HIGH)
-                          .build()
-
-          val buffer = ByteArray(1)
-          buffer[0] = slaveId.toByte()
-
-          val data =
-                  AdvertiseData.Builder()
-                          .setIncludeDeviceName(false)
-                          .addServiceUuid(ParcelUuid(SERVICE_UUID))
-                          .addManufacturerData(MANUFACTURER_ID, buffer)
-                          .build()
-
-          advertisingSetCallback =
-                  object : AdvertisingSetCallback() {
-                    override fun onAdvertisingSetStarted(
-                            advertisingSet: AdvertisingSet?,
-                            txPower: Int,
-                            status: Int
-                    ) {
-                      super.onAdvertisingSetStarted(advertisingSet, txPower, status)
-                      if (status == AdvertisingSetCallback.ADVERTISE_SUCCESS) {
-                        promise.resolve(true)
-                      } else {
-                        val errorMsg = "Extended Advertising failed with status: $status"
-                        System.err.println(errorMsg)
-                        promise.reject("ERR_ADV_FAIL", errorMsg, null)
-                        sendEvent(
-                                "onBleError",
-                                mapOf("message" to errorMsg, "code" to "ERR_ADV_FAIL")
-                        )
-                        advertisingSetCallback = null
-                      }
-                    }
-
-                    override fun onAdvertisingSetStopped(advertisingSet: AdvertisingSet?) {
-                      super.onAdvertisingSetStopped(advertisingSet)
-                    }
-                  }
-
-          advertiser.startAdvertisingSet(parameters, data, null, null, null, advertisingSetCallback)
-        } else {
-          promise.reject(
-                  "ERR_UNSUPPORTED",
-                  "Extended advertising not supported on this device",
-                  null
-          )
-          sendEvent(
-                  "onBleError",
-                  mapOf(
-                          "message" to "Extended advertising not supported on this device",
-                          "code" to "ERR_UNSUPPORTED"
-                  )
-          )
-        }
-      } catch (e: Exception) {
-        val errorMsg = e.message ?: "Unknown error"
-        promise.reject("ERR_ADV_EXC", errorMsg, e)
-        sendEvent("onBleError", mapOf("message" to errorMsg, "code" to "ERR_ADV_EXC"))
+    AsyncFunction("startMasterFlow") {
+            sessionId: String,
+            startedAt: Long,
+            endsAt: Long,
+            slaveCount: Int,
+            promise: Promise ->
+      if (masterManager == null) {
+        masterManager = MasterManager(bluetoothAdapter) { name, args -> sendEvent(name, args) }
       }
+      masterManager?.startMasterFlow(sessionId, startedAt, endsAt, slaveCount, promise)
     }
 
-    AsyncFunction("stopAdvertising") { promise: Promise ->
-      try {
-        val advertiser = bluetoothAdapter?.bluetoothLeAdvertiser
-        if (advertiseCallback != null) {
-          advertiser?.stopAdvertising(advertiseCallback)
-          advertiseCallback = null
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && advertisingSetCallback != null) {
-          advertiser?.stopAdvertisingSet(advertisingSetCallback)
-          advertisingSetCallback = null
-        }
-        promise.resolve(true)
-      } catch (e: Exception) {
-        promise.reject("ERR_STOP_ADV", e.message, e)
-      }
+    AsyncFunction("stopMasterFlow") { promise: Promise ->
+      masterManager?.stopMasterFlow(promise)
+      masterManager = null
     }
 
-    AsyncFunction("startScanning") { promise: Promise ->
-      try {
-        val scanner = bluetoothAdapter?.bluetoothLeScanner
-        if (scanner == null) {
-          promise.reject("ERR_BLE", "Bluetooth LE Scanner not available", null)
-          return@AsyncFunction
-        }
-
-        val settings =
-                ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
-
-        scanCallback =
-                object : ScanCallback() {
-                  override fun onScanFailed(errorCode: Int) {
-                    super.onScanFailed(errorCode)
-                    val errorMsg = "Scan failed with error code: $errorCode"
-                    System.err.println(errorMsg)
-                    sendEvent("onBleError", mapOf("message" to errorMsg, "code" to "ERR_SCAN_FAIL"))
-                    scanCallback = null
-                  }
-
-                  override fun onScanResult(callbackType: Int, result: ScanResult?) {
-                    super.onScanResult(callbackType, result)
-                    result?.scanRecord?.let { record ->
-                      val mfData = record.getManufacturerSpecificData(MANUFACTURER_ID)
-                      if (mfData != null && mfData.isNotEmpty()) {
-                        val slaveId = mfData[0].toInt() and 0xFF
-                        sendEvent("onPacketReceived", mapOf("slaveId" to slaveId))
-                      }
-                    }
-                  }
-                }
-
-        scanner.startScan(null, settings, scanCallback)
-        promise.resolve(true)
-      } catch (e: Exception) {
-        val errorMsg = e.message ?: "Unknown error"
-        promise.reject("ERR_SCAN_EXC", errorMsg, e)
-        sendEvent("onBleError", mapOf("message" to errorMsg, "code" to "ERR_SCAN_EXC"))
+    AsyncFunction("startSlaveFlow") {
+            sessionId: String,
+            myIdHash: String,
+            bitmapIndex: Int,
+            promise: Promise ->
+      if (slaveManager == null) {
+        slaveManager = SlaveManager(bluetoothAdapter) { name, args -> sendEvent(name, args) }
       }
+      slaveManager?.startSlaveFlow(sessionId, myIdHash, bitmapIndex, promise)
     }
 
-    AsyncFunction("stopScanning") { promise: Promise ->
-      try {
-        val scanner = bluetoothAdapter?.bluetoothLeScanner
-        if (scanCallback != null) {
-          scanner?.stopScan(scanCallback)
-          scanCallback = null
-        }
-        promise.resolve(true)
-      } catch (e: Exception) {
-        promise.reject("ERR_STOP_SCAN", e.message, e)
-      }
+    AsyncFunction("stopSlaveFlow") { promise: Promise ->
+      slaveManager?.stopSlaveFlow(promise)
+      slaveManager = null
     }
   }
 }

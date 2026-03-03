@@ -1,18 +1,25 @@
 import { registerWebModule, NativeModule } from 'expo';
 
-import { ChangeEventPayload } from './BleModule.types';
-
-type BleModuleEvents = {
-  onChange: (params: ChangeEventPayload) => void;
-}
+import { BleModuleEvents } from './BleModule.types';
 
 class BleModule extends NativeModule<BleModuleEvents> {
-  PI = Math.PI;
-  async setValueAsync(value: string): Promise<void> {
-    this.emit('onChange', { value });
+  async requestPermissions(): Promise<boolean> {
+    return false;
   }
-  hello() {
-    return 'Hello world! 👋';
+  async isExtendedAdvertisingSupported(): Promise<boolean> {
+    return false;
+  }
+  async startMasterFlow(sessionId: string, startedAt: number, endsAt: number, slaveCount: number): Promise<boolean> {
+    throw new Error('BleModule is not supported on web');
+  }
+  async stopMasterFlow(): Promise<boolean> {
+    return true;
+  }
+  async startSlaveFlow(sessionId: string, myIdHash: string, bitmapIndex: number): Promise<boolean> {
+    throw new Error('BleModule is not supported on web');
+  }
+  async stopSlaveFlow(): Promise<boolean> {
+    return true;
   }
 };
 
