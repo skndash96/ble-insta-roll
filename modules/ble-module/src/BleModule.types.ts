@@ -1,4 +1,8 @@
-export type PacketReceivedEventPayload = {
+export type LogEventPayload = {
+  message: string;
+};
+
+export type SlaveFoundEventPayload = {
   slaveId: string;
   index: number;
 };
@@ -13,7 +17,8 @@ export type SlaveAckedEventPayload = {
 };
 
 export type BleModuleEvents = {
-  onPacketReceived: (params: PacketReceivedEventPayload) => void;
+  onSlaveFound: (params: SlaveFoundEventPayload) => void;
   onBleError: (params: BleErrorEventPayload) => void;
   onSlaveAcked: (params: SlaveAckedEventPayload) => void;
+  onLog: (params: LogEventPayload) => void;
 };

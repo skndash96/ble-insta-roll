@@ -7,7 +7,7 @@ public class BleModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("BleModule")
-    Events("onPacketReceived", "onBleError", "onSlaveAcked")
+    Events("onSlaveFound", "onBleError", "onSlaveAcked", "onLog")
 
     AsyncFunction("requestPermissions") { (promise: Promise) in
       // iOS permissions are handled automatically via Info.plist and system prompts

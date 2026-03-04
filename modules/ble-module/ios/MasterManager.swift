@@ -14,7 +14,12 @@ class MasterManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDele
     private var endsAt: Int64 = 0
     private var slaveCount: Int = 0
     private var bitmap: [UInt8] = []
-    private var slaveIdToBitmapIndex: [String: Int] = [:]
+    
+    // Hardcoded roster for now: map of hash(sessionId + email) -> (email, bitmapIndex)
+    private let slaveRoster: [String: (String, Int)] = [
+        "543b0cd3544d4fa7a450a5d904cd5c6dd1ee61ea2ba79118814b021ea1e03938": ("test1@example.com", 0),
+        "4f2178db8eaf3f495bcbff48c9a417365c6baa435c2820a878fc72ba3c393005": ("test2@example.com", 1)
+    ]
     
     private var startPromise: Promise?
     private var updateTimer: Timer?
@@ -39,9 +44,10 @@ class MasterManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDele
         
         let bitmapSize = Int(ceil(Double(slaveCount) / 8.0))
         self.bitmap = Array(repeating: 0, count: bitmapSize)
-        self.slaveIdToBitmapIndex.removeAll()
         
         self.startPromise = promise
+        
+        eventEmitter("onLog", ["message": "Master Flow started"])
         
         startScanningAndAdvertising()
     }
@@ -66,11 +72,14 @@ class MasterManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDele
     }
     
     private func startActualScanning() {
-        // We scan for all peripherals to catch manufacturer data
-        centralManager.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+        eventEmitter("onLog", ["message": "Master started scanning"])
+        // We scan for specific service to catch manufacturer data and reduce wakeups
+        let serviceUUID = CBUUID(string: serviceUUIDStr)
+        centralManager.scanForPeripherals(withServices: [serviceUUID], options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
     }
     
     private func startActualAdvertising() {
+        eventEmitter("onLog", ["message": "Master started advertising"])
         // Will start initially, then timer updates it
         updateAdvertisement()
         
@@ -87,6 +96,8 @@ class MasterManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDele
     
     private func updateAdvertisement() {
         guard peripheralManager.state == .poweredOn, let sessionId = sessionId else { return }
+        
+        eventEmitter("onLog", ["message": "Master payload tick"])
         
         peripheralManager.stopAdvertising()
         
@@ -141,32 +152,24 @@ class MasterManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDele
     }
     
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String : Any], rssi RSSI: NSNumber) {
-        guard let sessionId = sessionId else { return }
+        guard let _ = sessionId else { return }
         
         if let manufacturerData = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data {
-            if manufacturerData.count >= 48 { // UUID(16) + SHA256(32)
-                let uuidData = manufacturerData.subdata(in: 0..<16)
-                let uuidBytes = [UInt8](uuidData)
-                let scannedUuidStr = String(format: "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
-                                            uuidBytes[0], uuidBytes[1], uuidBytes[2], uuidBytes[3],
-                                            uuidBytes[4], uuidBytes[5], uuidBytes[6], uuidBytes[7],
-                                            uuidBytes[8], uuidBytes[9], uuidBytes[10], uuidBytes[11],
-                                            uuidBytes[12], uuidBytes[13], uuidBytes[14], uuidBytes[15])
+            if manufacturerData.count >= 32 { // 32 bytes SHA256
+                let hashData = manufacturerData.subdata(in: 0..<32)
+                let hashStr = hashData.map { String(format: "%02x", $0) }.joined()
                 
-                if scannedUuidStr.uppercased() == sessionId.uuidString.uppercased() {
-                    let hashData = manufacturerData.subdata(in: 16..<48)
-                    let hashStr = hashData.map { String(format: "%02x", $0) }.joined()
+                if let studentInfo = slaveRoster[hashStr] {
+                    let email = studentInfo.0
+                    let index = studentInfo.1
                     
-                    if slaveIdToBitmapIndex[hashStr] == nil {
-                        let nextIndex = slaveIdToBitmapIndex.count
-                        if nextIndex < slaveCount {
-                            slaveIdToBitmapIndex[hashStr] = nextIndex
-                        }
-                    }
-                    
-                    if let index = slaveIdToBitmapIndex[hashStr], index < slaveCount {
+                    if index < slaveCount {
                         setBitmapBit(index)
-                        eventEmitter("onPacketReceived", ["slaveId": hashStr, "index": index])
+                        eventEmitter("onSlaveFound", [
+                            "slaveId": hashStr,
+                            "email": email,
+                            "index": index
+                        ])
                     }
                 }
             }

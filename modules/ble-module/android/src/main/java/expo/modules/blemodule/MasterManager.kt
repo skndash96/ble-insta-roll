@@ -9,6 +9,7 @@ import android.bluetooth.le.AdvertisingSetParameters
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.bluetooth.le.ScanFilter
 import android.os.Build
 import android.os.ParcelUuid
 import expo.modules.kotlin.Promise
@@ -35,7 +36,15 @@ class MasterManager(
     private var endsAt: Long = 0
     private var slaveCount: Int = 0
     private lateinit var bitmap: ByteArray
-    private val slaveIdToBitmapIndex = mutableMapOf<String, Int>()
+
+    // Hardcoded roster for now: map of hash(sessionId + email) -> Pair(email, bitmapIndex)
+    private val slaveRoster =
+            mapOf(
+                    "543b0cd3544d4fa7a450a5d904cd5c6dd1ee61ea2ba79118814b021ea1e03938" to
+                            Pair("test1@example.com", 0),
+                    "4f2178db8eaf3f495bcbff48c9a417365c6baa435c2820a878fc72ba3c393005" to
+                            Pair("test2@example.com", 1)
+            )
 
     fun startMasterFlow(
             sessionIdStr: String,
@@ -62,12 +71,15 @@ class MasterManager(
         this.endsAt = endsAt
         this.slaveCount = slaveCount
 
+        // TODO: bitmapSize restriction
         val bitmapSize = Math.ceil(slaveCount / 8.0).toInt()
         this.bitmap = ByteArray(bitmapSize)
-        this.slaveIdToBitmapIndex.clear()
+
+        eventEmitter("onLog", mapOf("message" to "Master Flow started"))
 
         startScanning()
         startAdvertising(promise)
+        // promise.resolve(true)
     }
 
     fun stopMasterFlow(promise: Promise) {
@@ -96,45 +108,52 @@ class MasterManager(
         val scanner = bluetoothAdapter?.bluetoothLeScanner ?: return
 
         val settings =
-                ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
+                ScanSettings.Builder()
+                .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                .setPhy(ScanSettings.PHY_LE_ALL_SUPPORTED)
+                .setLegacy(false)
+                .build()
+
+        val filter = ScanFilter.Builder()
+                .setManufacturerData(MANUFACTURER_ID, ByteArray(0), ByteArray(0))
+                .build()
+
+        eventEmitter("onLog", mapOf("message" to "Master started scanning"))
 
         scanCallback =
                 object : ScanCallback() {
                     override fun onScanResult(callbackType: Int, result: ScanResult?) {
+                        eventEmitter("onLog", mapOf("message" to "FOUND slave ${result?.scanRecord?.getManufacturerSpecificData(MANUFACTURER_ID)?.size}"))   
                         result?.scanRecord?.let { record ->
                             val mfData = record.getManufacturerSpecificData(MANUFACTURER_ID)
-                            if (mfData != null && mfData.size >= 48
-                            ) { // 16 bytes UUID + 32 bytes SHA256
+                            if (mfData != null && mfData.size >= 32) { // 32 bytes SHA256
                                 val buffer = ByteBuffer.wrap(mfData)
-                                val mostSigBits = buffer.long
-                                val leastSigBits = buffer.long
-                                val scannedUuid = UUID(mostSigBits, leastSigBits)
+                                val slaveHashBytes = ByteArray(32)
+                                buffer.get(slaveHashBytes)
+                                val slaveHashString =
+                                        slaveHashBytes.joinToString("") { "%02x".format(it) }
 
-                                if (scannedUuid == sessionId) {
-                                    val slaveHashBytes = ByteArray(32)
-                                    buffer.get(slaveHashBytes)
-                                    val slaveHashString =
-                                            slaveHashBytes.joinToString("") { "%02x".format(it) }
+                                eventEmitter("onLog", mapOf("message" to "Slave hash: $slaveHashString ${slaveRoster[slaveHashString]} ${slaveRoster.keys}"))
+                                val studentInfo = slaveRoster[slaveHashString]
+                                if (studentInfo != null) {
+                                    val email = studentInfo.first
+                                    val index = studentInfo.second
 
-                                    // Check map. If new slave, assign next index if < slaveCount
-                                    if (!slaveIdToBitmapIndex.containsKey(slaveHashString)) {
-                                        val nextIndex = slaveIdToBitmapIndex.size
-                                        if (nextIndex < slaveCount) {
-                                            slaveIdToBitmapIndex[slaveHashString] = nextIndex
-                                        }
-                                    }
-
-                                    val index = slaveIdToBitmapIndex[slaveHashString]
-                                    if (index != null && index < slaveCount) {
+                                    if (index < slaveCount) {
                                         setBitmapBit(index)
                                         eventEmitter(
-                                                "onPacketReceived",
+                                                "onSlaveFound",
                                                 mapOf(
                                                         "slaveId" to slaveHashString,
+                                                        "email" to email,
                                                         "index" to index
                                                 )
                                         )
+                                    } else {
+                                        eventEmitter("onLog", mapOf("message" to "Slave index out of bounds"))
                                     }
+                                } else {
+                                    eventEmitter("onLog", mapOf("message" to "Slave not found in roster"))
                                 }
                             }
                         }
@@ -146,7 +165,8 @@ class MasterManager(
                         )
                     }
                 }
-        scanner.startScan(null, settings, scanCallback)
+
+        scanner.startScan(listOf(filter), settings, scanCallback)
     }
 
     private fun startAdvertising(promise: Promise) {
@@ -184,13 +204,15 @@ class MasterManager(
                 null,
                 advertisingSetCallback
         )
+
+        eventEmitter("onLog", mapOf("message" to "Master started advertising"))
     }
 
     private fun startPeriodicPayloadUpdate(advertisingSet: AdvertisingSet?) {
         updateJob =
                 scope.launch {
                     while (isActive) {
-                        delay(300)
+                        delay(500)
                         advertisingSet?.setAdvertisingData(buildAdvertiseData())
                     }
                 }

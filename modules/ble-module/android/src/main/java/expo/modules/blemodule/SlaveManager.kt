@@ -8,6 +8,7 @@ import android.bluetooth.le.AdvertisingSetParameters
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.bluetooth.le.ScanFilter
 import android.os.Build
 import android.os.ParcelUuid
 import expo.modules.kotlin.Promise
@@ -57,6 +58,7 @@ class SlaveManager(
         }
 
         promise.resolve(true)
+        eventEmitter("onLog", mapOf("message" to "Slave Flow started"))
         startRetryLoop()
     }
 
@@ -72,23 +74,27 @@ class SlaveManager(
                 scope.launch {
                     while (isActive) {
                         val delayMs =
-                                (Math.random() * 2000).toLong() +
-                                        (Math.random() * myIndex * 100).toLong()
+                        (Math.random() * 2000).toLong() +
+                        (Math.random() * myIndex * 100).toLong()
+                        eventEmitter("onLog", mapOf("message" to "Slave retrying in $delayMs ms"))
                         delay(delayMs)
 
                         // 1. Advertise 3 times (approx 60-80ms)
+                        eventEmitter("onLog", mapOf("message" to "Slave starting burst"))
                         advertiseBurst()
 
-                        // Wait for burst to finish
-                        delay(80)
+                        // Wait for burst to finish and master to process
+                        delay(200)
 
                         // 2. Scan for master ACK
+                        eventEmitter("onLog", mapOf("message" to "Slave scanning for ACK"))
                         val acked = scanForMasterAck()
 
                         if (acked) {
                             eventEmitter("onSlaveAcked", mapOf("index" to myIndex))
                             break
                         } else {
+                            eventEmitter("onLog", mapOf("message" to "Slave did not receive ACK"))
                             delay((Math.random() * 1000).toLong())
                         }
                     }
@@ -107,9 +113,7 @@ class SlaveManager(
                         .setTxPowerLevel(AdvertisingSetParameters.TX_POWER_HIGH)
                         .build()
 
-        val buffer = ByteBuffer.allocate(48) // 16 bytes UUID + 32 bytes SHA256
-        buffer.putLong(masterSessionId!!.mostSignificantBits)
-        buffer.putLong(masterSessionId!!.leastSignificantBits)
+        val buffer = ByteBuffer.allocate(32) // 32 bytes SHA256
         buffer.put(myIdHash!!)
 
         val data =
@@ -122,8 +126,8 @@ class SlaveManager(
         advertisingSetCallback = object : AdvertisingSetCallback() {}
         advertiser.startAdvertisingSet(parameters, data, null, null, null, advertisingSetCallback)
 
-        // Let it run for ~80ms to send around 3 packets
-        delay(80)
+        // Let it run for ~100ms to send around 3-4 packets
+        delay(100)
 
         advertiser.stopAdvertisingSet(advertisingSetCallback)
         advertisingSetCallback = null
@@ -132,18 +136,28 @@ class SlaveManager(
     private suspend fun scanForMasterAck(): Boolean = suspendCancellableCoroutine { continuation ->
         val scanner = bluetoothAdapter?.bluetoothLeScanner
         if (scanner == null) {
+            eventEmitter("onLog", mapOf("message" to "Slave failed to scan for ACK"))
             if (continuation.isActive) continuation.resumeWith(Result.success(false))
             return@suspendCancellableCoroutine
         }
 
         val settings =
-                ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
+                ScanSettings.Builder()
+                .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                .setPhy(ScanSettings.PHY_LE_ALL_SUPPORTED)
+                .setLegacy(false)
+                .build()
+
+        val filter = ScanFilter.Builder()
+                .setManufacturerData(MANUFACTURER_ID, ByteArray(0), ByteArray(0))
+                .build()
 
         var isAcked = false
 
         scanCallback =
                 object : ScanCallback() {
                     override fun onScanResult(callbackType: Int, result: ScanResult?) {
+                        eventEmitter("onLog", mapOf("message" to "FOUND master ${result?.scanRecord?.getManufacturerSpecificData(MANUFACTURER_ID)?.size}"))
                         result?.scanRecord?.let { record ->
                             val mfData = record.getManufacturerSpecificData(MANUFACTURER_ID)
                             if (mfData != null && mfData.size >= 34
@@ -152,6 +166,8 @@ class SlaveManager(
                                 val mostSigBits = buffer.long
                                 val leastSigBits = buffer.long
                                 val scannedUuid = UUID(mostSigBits, leastSigBits)
+
+                                eventEmitter("onLog", mapOf("message" to "Slave found master $scannedUuid $masterSessionId"))
 
                                 if (scannedUuid == masterSessionId) {
                                     buffer.long // skip startedAt
@@ -183,7 +199,7 @@ class SlaveManager(
                     }
                 }
 
-        scanner.startScan(null, settings, scanCallback)
+        scanner.startScan(listOf(filter), settings, scanCallback)
 
         // Timeout scan after 2000ms
         scope.launch {

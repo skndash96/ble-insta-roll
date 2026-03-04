@@ -30,7 +30,7 @@ class BleModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("BleModule")
 
-    Events("onPacketReceived", "onBleError")
+    Events("onSlaveFound", "onBleError", "onSlaveAcked", "onLog")
 
     OnCreate {
       val bluetoothManager =

@@ -50,6 +50,7 @@ class SlaveManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDeleg
         self.isLooping = true
         
         promise.resolve(true)
+        eventEmitter("onLog", ["message": "Slave Flow started"])
         runRetryLoop()
     }
     
@@ -67,29 +68,21 @@ class SlaveManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDeleg
         
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delayMs)) { [weak self] in
             guard let self = self, self.isLooping, !self.isAcked else { return }
+            self.eventEmitter("onLog", ["message": "Slave retrying"])
             self.advertiseBurst()
         }
     }
     
     private func advertiseBurst() {
-        guard peripheralManager.state == .poweredOn, let masterSessionId = masterSessionId else {
+        guard peripheralManager.state == .poweredOn, let _ = masterSessionId else {
             // BLE maybe not ready, just reschedule
             scheduleNextLoopIteration(delayMs: 1000)
             return
         }
         
-        var mfData = Data()
-        var uuidBytes = [UInt8](repeating: 0, count: 16)
-        let sessionUuidStr = masterSessionId.uuidString.replacingOccurrences(of: "-", with: "")
-        for i in 0..<16 {
-            let start = sessionUuidStr.index(sessionUuidStr.startIndex, offsetBy: i * 2)
-            let end = sessionUuidStr.index(start, offsetBy: 2)
-            if let byte = UInt8(sessionUuidStr[start..<end], radix: 16) {
-                uuidBytes[i] = byte
-            }
-        }
+        eventEmitter("onLog", ["message": "Slave starting burst"])
         
-        mfData.append(contentsOf: uuidBytes)
+        var mfData = Data()
         mfData.append(contentsOf: myIdHashBytes)
         
         let serviceUUID = CBUUID(string: serviceUUIDStr)
@@ -112,6 +105,8 @@ class SlaveManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDeleg
             scheduleNextLoopIteration(delayMs: 1000)
             return
         }
+        
+        eventEmitter("onLog", ["message": "Slave scanning for ACK"])
         
         let serviceUUID = CBUUID(string: serviceUUIDStr)
         centralManager.scanForPeripherals(withServices: [serviceUUID], options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])

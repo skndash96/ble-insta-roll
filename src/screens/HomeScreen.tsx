@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Alert } from 'react-native';
 import BleModule from '../../modules/ble-module';
 import { EventSubscription } from 'expo-modules-core';
+import { sha256 } from 'react-native-sha256';
 
 export default function HomeScreen() {
   const [logs, setLogs] = useState<string[]>([]);
@@ -40,6 +41,10 @@ export default function HomeScreen() {
     };
     initBle();
 
+    const logSub = BleModule.addListener('onLog', (event) => {
+      addLog(`[Native] ${event.message}`);
+    });
+
     const errorSub = BleModule.addListener('onBleError', (event) => {
       addLog(`[BLE Error] ${event.code}: ${event.message}`);
       Alert.alert('BLE Error', `${event.code}\n${event.message}`);
@@ -51,6 +56,7 @@ export default function HomeScreen() {
       if (isAdvertising) BleModule.stopSlaveFlow();
       if (subscription) subscription.remove();
       errorSub.remove();
+      logSub.remove();
     };
   }, []);
 
@@ -58,9 +64,10 @@ export default function HomeScreen() {
     setLogs((prev) => [...prev, `[${new Date().toLocaleTimeString()}] ${message}`]);
   };
 
-  const MOCK_SESSION_ID = "123e4567-e89b-12d3-a456-426614174000";
   const MOCK_SLAVE_COUNT = 5;
-  const generateMockHash = () => Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+  const MOCK_SESSION_ID = "123e4567-e89b-12d3-a456-426614174000";
+  const MOCK_EMAIL = "test1@example.com"
+  const MOCK_BITMAP_IDX = 0
 
   const toggleMaster = async () => {
     if (isScanning) {
@@ -83,8 +90,8 @@ export default function HomeScreen() {
         setIsScanning(true);
         addLog('Started master flow successfully.');
         
-        const sub = BleModule.addListener('onPacketReceived', (event) => {
-          addLog(`Packet received: Index ${event.index} / Hash ${event.slaveId.substring(0, 8)}...`);
+        const sub = BleModule.addListener('onSlaveFound', (event) => {
+          addLog(`Slave Found: Index ${event.index} / Hash ${event.slaveId.substring(0, 8)}...`);
         });
         setSubscription(sub);
       } catch (e: any) {
@@ -110,9 +117,8 @@ export default function HomeScreen() {
       }
     } else {
       try {
-        const randomHash = generateMockHash();
-        const randIndex = Math.floor(Math.random() * MOCK_SLAVE_COUNT);
-        addLog(`Starting Slave Flow (Index ${randIndex}, Hash ${randomHash.substring(0, 8)}...)...`);
+        const tokenHash = await sha256(MOCK_SESSION_ID + MOCK_EMAIL);
+        addLog(`Starting Slave Flow (Index ${MOCK_BITMAP_IDX}, Hash ${tokenHash.substring(0, 8)})`);
         
         const sub = BleModule.addListener('onSlaveAcked', (event) => {
           addLog(`Slave Acked! Master recognized index ${event.index}.`);
@@ -122,7 +128,7 @@ export default function HomeScreen() {
         });
         setSubscription(sub);
 
-        await BleModule.startSlaveFlow(MOCK_SESSION_ID, randomHash, randIndex);
+        await BleModule.startSlaveFlow(MOCK_SESSION_ID, tokenHash, MOCK_BITMAP_IDX);
         setIsAdvertising(true);
         addLog('Started slave flow successfully.');
       } catch (e: any) {
