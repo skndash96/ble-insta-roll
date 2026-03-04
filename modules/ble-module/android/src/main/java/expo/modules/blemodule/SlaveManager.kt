@@ -21,8 +21,12 @@ class SlaveManager(
         private val bluetoothAdapter: BluetoothAdapter?,
         private val eventEmitter: (String, Map<String, Any>) -> Unit
 ) {
-    private val SERVICE_UUID = UUID.fromString("0000180D-0000-1000-8000-00805f9b34fb")
-    private val MANUFACTURER_ID = 0xFFFF
+    companion object {
+        val SERVICE_UUID: UUID = UUID.fromString("0000180D-0000-1000-8000-00805f9b34fb")
+        const val MANUFACTURER_ID = 0xFFFF
+        const val BURST_DURATION_MS = 100L
+        const val SCAN_TIMEOUT_MS = 2000L
+    }
 
     private var advertisingSetCallback: AdvertisingSetCallback? = null
     private var scanCallback: ScanCallback? = null
@@ -127,7 +131,7 @@ class SlaveManager(
         advertiser.startAdvertisingSet(parameters, data, null, null, null, advertisingSetCallback)
 
         // Let it run for ~100ms to send around 3-4 packets
-        delay(100)
+        delay(BURST_DURATION_MS)
 
         advertiser.stopAdvertisingSet(advertisingSetCallback)
         advertisingSetCallback = null
@@ -167,8 +171,6 @@ class SlaveManager(
                                 val leastSigBits = buffer.long
                                 val scannedUuid = UUID(mostSigBits, leastSigBits)
 
-                                eventEmitter("onLog", mapOf("message" to "Slave found master $scannedUuid $masterSessionId"))
-
                                 if (scannedUuid == masterSessionId) {
                                     buffer.long // skip startedAt
                                     buffer.long // skip endsAt
@@ -201,9 +203,9 @@ class SlaveManager(
 
         scanner.startScan(listOf(filter), settings, scanCallback)
 
-        // Timeout scan after 2000ms
+        // Timeout scan
         scope.launch {
-            delay(2000)
+            delay(SCAN_TIMEOUT_MS)
             if (continuation.isActive && !isAcked) {
                 stopScanning()
                 continuation.resumeWith(Result.success(false))

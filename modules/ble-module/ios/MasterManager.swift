@@ -3,12 +3,16 @@ import ExpoModulesCore
 import Foundation
 
 class MasterManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDelegate {
+    // Top-Level Constants
+    private let SERVICE_UUID_STR = "0000180D-0000-1000-8000-00805F9B34FB"
+    private let MANUFACTURER_ID: UInt16 = 0xFFFF
+    private let PAYLOAD_UPDATE_INTERVAL: TimeInterval = 0.5
+    
     private var centralManager: CBCentralManager!
     private var peripheralManager: CBPeripheralManager!
     private let eventEmitter: (String, [String: Any]) -> Void
     
     // State
-    private let serviceUUIDStr = "0000180D-0000-1000-8000-00805F9B34FB"
     private var sessionId: UUID?
     private var startedAt: Int64 = 0
     private var endsAt: Int64 = 0
@@ -74,7 +78,7 @@ class MasterManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDele
     private func startActualScanning() {
         eventEmitter("onLog", ["message": "Master started scanning"])
         // We scan for specific service to catch manufacturer data and reduce wakeups
-        let serviceUUID = CBUUID(string: serviceUUIDStr)
+        let serviceUUID = CBUUID(string: SERVICE_UUID_STR)
         centralManager.scanForPeripherals(withServices: [serviceUUID], options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
     }
     
@@ -85,7 +89,7 @@ class MasterManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDele
         
         DispatchQueue.main.async { [weak self] in
             self?.updateTimer?.invalidate()
-            self?.updateTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { _ in
+            self?.updateTimer = Timer.scheduledTimer(withTimeInterval: self?.PAYLOAD_UPDATE_INTERVAL ?? 0.5, repeats: true) { _ in
                 self?.updateAdvertisement()
             }
         }
@@ -102,6 +106,11 @@ class MasterManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDele
         peripheralManager.stopAdvertising()
         
         var mfData = Data()
+        
+        // 🚨 iOS FIX: Apple requires the Manufacturer ID (0xFFFF) to be prepended in order to match Android!
+        var manufacturerIdLe = MANUFACTURER_ID.littleEndian
+        mfData.append(Data(bytes: &manufacturerIdLe, count: MemoryLayout<UInt16>.size))
+        
         var uuidBytes = [UInt8](repeating: 0, count: 16)
         let sessionUuidStr = sessionId.uuidString.replacingOccurrences(of: "-", with: "")
         for i in 0..<16 {
@@ -125,7 +134,7 @@ class MasterManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDele
         
         mfData.append(contentsOf: bitmap)
         
-        let serviceUUID = CBUUID(string: serviceUUIDStr)
+        let serviceUUID = CBUUID(string: SERVICE_UUID_STR)
         
         let advertisementData: [String: Any] = [
             CBAdvertisementDataServiceUUIDsKey: [serviceUUID],
@@ -155,8 +164,8 @@ class MasterManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDele
         guard let _ = sessionId else { return }
         
         if let manufacturerData = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data {
-            if manufacturerData.count >= 32 { // 32 bytes SHA256
-                let hashData = manufacturerData.subdata(in: 0..<32)
+            if manufacturerData.count >= 34 { // 2 bytes ID + 32 bytes SHA256
+                let hashData = manufacturerData.subdata(in: 2..<34)
                 let hashStr = hashData.map { String(format: "%02x", $0) }.joined()
                 
                 if let studentInfo = slaveRoster[hashStr] {

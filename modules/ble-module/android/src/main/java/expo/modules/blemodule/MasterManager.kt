@@ -22,8 +22,11 @@ class MasterManager(
         private val bluetoothAdapter: BluetoothAdapter?,
         private val eventEmitter: (String, Map<String, Any>) -> Unit
 ) {
-    private val SERVICE_UUID = UUID.fromString("0000180D-0000-1000-8000-00805f9b34fb")
-    private val MANUFACTURER_ID = 0xFFFF
+    companion object {
+        val SERVICE_UUID: UUID = UUID.fromString("0000180D-0000-1000-8000-00805f9b34fb")
+        const val MANUFACTURER_ID = 0xFFFF
+        const val PAYLOAD_UPDATE_INTERVAL_MS = 500L
+    }
 
     private var advertisingSetCallback: AdvertisingSetCallback? = null
     private var scanCallback: ScanCallback? = null
@@ -123,7 +126,6 @@ class MasterManager(
         scanCallback =
                 object : ScanCallback() {
                     override fun onScanResult(callbackType: Int, result: ScanResult?) {
-                        eventEmitter("onLog", mapOf("message" to "FOUND slave ${result?.scanRecord?.getManufacturerSpecificData(MANUFACTURER_ID)?.size}"))   
                         result?.scanRecord?.let { record ->
                             val mfData = record.getManufacturerSpecificData(MANUFACTURER_ID)
                             if (mfData != null && mfData.size >= 32) { // 32 bytes SHA256
@@ -133,7 +135,6 @@ class MasterManager(
                                 val slaveHashString =
                                         slaveHashBytes.joinToString("") { "%02x".format(it) }
 
-                                eventEmitter("onLog", mapOf("message" to "Slave hash: $slaveHashString ${slaveRoster[slaveHashString]} ${slaveRoster.keys}"))
                                 val studentInfo = slaveRoster[slaveHashString]
                                 if (studentInfo != null) {
                                     val email = studentInfo.first
@@ -212,7 +213,7 @@ class MasterManager(
         updateJob =
                 scope.launch {
                     while (isActive) {
-                        delay(500)
+                        delay(PAYLOAD_UPDATE_INTERVAL_MS)
                         advertisingSet?.setAdvertisingData(buildAdvertiseData())
                     }
                 }

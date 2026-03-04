@@ -3,11 +3,15 @@ import ExpoModulesCore
 import Foundation
 
 class SlaveManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDelegate {
+    // Top-Level Constants
+    private let SERVICE_UUID_STR = "0000180D-0000-1000-8000-00805F9B34FB"
+    private let MANUFACTURER_ID: UInt16 = 0xFFFF
+    private let BURST_DURATION_MS = 100 // Updated to match Android
+    private let SCAN_TIMEOUT_MS = 2000
+    
     private var centralManager: CBCentralManager!
     private var peripheralManager: CBPeripheralManager!
     private let eventEmitter: (String, [String: Any]) -> Void
-    
-    private let serviceUUIDStr = "0000180D-0000-1000-8000-00805F9B34FB"
     private var masterSessionId: UUID?
     private var myIdHashBytes: [UInt8] = []
     private var myIndex: Int = -1
@@ -83,9 +87,14 @@ class SlaveManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDeleg
         eventEmitter("onLog", ["message": "Slave starting burst"])
         
         var mfData = Data()
+        
+        // 🚨 iOS FIX: Apple requires the Manufacturer ID (0xFFFF) to be prepended in order to match Android!
+        var manufacturerIdLe = MANUFACTURER_ID.littleEndian
+        mfData.append(Data(bytes: &manufacturerIdLe, count: MemoryLayout<UInt16>.size))
+        
         mfData.append(contentsOf: myIdHashBytes)
         
-        let serviceUUID = CBUUID(string: serviceUUIDStr)
+        let serviceUUID = CBUUID(string: SERVICE_UUID_STR)
         let advertisementData: [String: Any] = [
             CBAdvertisementDataServiceUUIDsKey: [serviceUUID],
             CBAdvertisementDataManufacturerDataKey: mfData
@@ -93,7 +102,7 @@ class SlaveManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDeleg
         
         peripheralManager.startAdvertising(advertisementData)
         
-        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(80)) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(BURST_DURATION_MS)) { [weak self] in
             guard let self = self, self.isLooping, !self.isAcked else { return }
             self.peripheralManager.stopAdvertising()
             self.startScanningForAck()
@@ -108,11 +117,11 @@ class SlaveManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDeleg
         
         eventEmitter("onLog", ["message": "Slave scanning for ACK"])
         
-        let serviceUUID = CBUUID(string: serviceUUIDStr)
+        let serviceUUID = CBUUID(string: SERVICE_UUID_STR)
         centralManager.scanForPeripherals(withServices: [serviceUUID], options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
         
         // Timeout
-        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(2000)) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(SCAN_TIMEOUT_MS)) { [weak self] in
             guard let self = self, self.isLooping else { return }
             self.centralManager.stopScan()
             if !self.isAcked {
@@ -135,8 +144,9 @@ class SlaveManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDeleg
         guard !isAcked, isLooping, let masterSessionId = masterSessionId else { return }
         
         if let manufacturerData = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data {
-            if manufacturerData.count >= 34 { // Min size
-                let uuidData = manufacturerData.subdata(in: 0..<16)
+            if manufacturerData.count >= 36 { // Min size (34 in Android + 2 byte prepended ID)
+                // Offset by 2 to skip the Manufacturer ID
+                let uuidData = manufacturerData.subdata(in: 2..<18)
                 let uuidBytes = [UInt8](uuidData)
                 let scannedUuidStr = String(format: "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
                                             uuidBytes[0], uuidBytes[1], uuidBytes[2], uuidBytes[3],
@@ -145,7 +155,7 @@ class SlaveManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDeleg
                                             uuidBytes[12], uuidBytes[13], uuidBytes[14], uuidBytes[15])
                 
                 if scannedUuidStr.uppercased() == masterSessionId.uuidString.uppercased() {
-                    let slaveCountOffset = 32 // 16 (uuid) + 8 (start) + 8 (end)
+                    let slaveCountOffset = 34 // 2 (MF_ID) + 16 (uuid) + 8 (start) + 8 (end)
                     if manufacturerData.count > slaveCountOffset {
                         let slaveCount = Int(manufacturerData[slaveCountOffset])
                         
