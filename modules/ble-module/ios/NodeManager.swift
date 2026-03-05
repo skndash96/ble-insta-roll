@@ -2,7 +2,7 @@ import CoreBluetooth
 import ExpoModulesCore
 import Foundation
 
-class SlaveManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDelegate {
+class NodeManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDelegate {
     // Top-Level Constants
     private let SERVICE_UUID_STR = "0000180D-0000-1000-8000-00805F9B34FB"
     private let MANUFACTURER_ID: UInt16 = 0xFFFF
@@ -12,7 +12,7 @@ class SlaveManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDeleg
     private var centralManager: CBCentralManager!
     private var peripheralManager: CBPeripheralManager!
     private let eventEmitter: (String, [String: Any]) -> Void
-    private var masterSessionId: UUID?
+    private var hubSessionId: UUID?
     private var myIdHashBytes: [UInt8] = []
     private var myIndex: Int = -1
     
@@ -26,7 +26,7 @@ class SlaveManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDeleg
         self.peripheralManager = CBPeripheralManager(delegate: self, queue: nil)
     }
     
-    func startSlaveFlow(sessionIdStr: String, myIdHashStr: String, bitmapIndex: Int, promise: Promise) {
+    func startNodeFlow(sessionIdStr: String, myIdHashStr: String, bitmapIndex: Int, promise: Promise) {
         guard let uuid = UUID(uuidString: sessionIdStr) else {
             promise.reject("ERR_ARGS", "Invalid UUID")
             return
@@ -47,18 +47,18 @@ class SlaveManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDeleg
             return
         }
         
-        self.masterSessionId = uuid
+        self.hubSessionId = uuid
         self.myIdHashBytes = hashBytes
         self.myIndex = bitmapIndex
         self.isAcked = false
         self.isLooping = true
         
         promise.resolve(true)
-        eventEmitter("onLog", ["message": "Slave Flow started"])
+        eventEmitter("onLog", ["message": "Node Flow started"])
         runRetryLoop()
     }
     
-    func stopSlaveFlow(promise: Promise) {
+    func stopNodeFlow(promise: Promise) {
         isLooping = false
         centralManager.stopScan()
         peripheralManager.stopAdvertising()
@@ -72,19 +72,19 @@ class SlaveManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDeleg
         
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delayMs)) { [weak self] in
             guard let self = self, self.isLooping, !self.isAcked else { return }
-            self.eventEmitter("onLog", ["message": "Slave retrying"])
+            self.eventEmitter("onLog", ["message": "Node retrying"])
             self.advertiseBurst()
         }
     }
     
     private func advertiseBurst() {
-        guard peripheralManager.state == .poweredOn, let _ = masterSessionId else {
+        guard peripheralManager.state == .poweredOn, let _ = hubSessionId else {
             // BLE maybe not ready, just reschedule
             scheduleNextLoopIteration(delayMs: 1000)
             return
         }
         
-        eventEmitter("onLog", ["message": "Slave starting burst"])
+        eventEmitter("onLog", ["message": "Node starting burst"])
         
         var mfData = Data()
         
@@ -115,7 +115,7 @@ class SlaveManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDeleg
             return
         }
         
-        eventEmitter("onLog", ["message": "Slave scanning for ACK"])
+        eventEmitter("onLog", ["message": "Node scanning for ACK"])
         
         let serviceUUID = CBUUID(string: SERVICE_UUID_STR)
         centralManager.scanForPeripherals(withServices: [serviceUUID], options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
@@ -141,7 +141,7 @@ class SlaveManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDeleg
     func centralManagerDidUpdateState(_ central: CBCentralManager) {}
     
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String : Any], rssi RSSI: NSNumber) {
-        guard !isAcked, isLooping, let masterSessionId = masterSessionId else { return }
+        guard !isAcked, isLooping, let hubSessionId = hubSessionId else { return }
         
         if let manufacturerData = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data {
             if manufacturerData.count >= 36 { // Min size (34 in Android + 2 byte prepended ID)
@@ -154,14 +154,14 @@ class SlaveManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDeleg
                                             uuidBytes[8], uuidBytes[9], uuidBytes[10], uuidBytes[11],
                                             uuidBytes[12], uuidBytes[13], uuidBytes[14], uuidBytes[15])
                 
-                if scannedUuidStr.uppercased() == masterSessionId.uuidString.uppercased() {
-                    let slaveCountOffset = 34 // 2 (MF_ID) + 16 (uuid) + 8 (start) + 8 (end)
-                    if manufacturerData.count > slaveCountOffset {
-                        let slaveCount = Int(manufacturerData[slaveCountOffset])
+                if scannedUuidStr.uppercased() == hubSessionId.uuidString.uppercased() {
+                    let nodeCountOffset = 34 // 2 (MF_ID) + 16 (uuid) + 8 (start) + 8 (end)
+                    if manufacturerData.count > nodeCountOffset {
+                        let nodeCount = Int(manufacturerData[nodeCountOffset])
                         
-                        if myIndex < slaveCount {
-                            let bitmapOffset = slaveCountOffset + 1
-                            let bitmapSize = Int(ceil(Double(slaveCount) / 8.0))
+                        if myIndex < nodeCount {
+                            let bitmapOffset = nodeCountOffset + 1
+                            let bitmapSize = Int(ceil(Double(nodeCount) / 8.0))
                             
                             if manufacturerData.count >= bitmapOffset + bitmapSize {
                                 let bitmapData = manufacturerData.subdata(in: bitmapOffset..<bitmapOffset+bitmapSize)
@@ -176,7 +176,7 @@ class SlaveManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDeleg
                                         isAcked = true
                                         isLooping = false
                                         centralManager.stopScan()
-                                        eventEmitter("onSlaveAcked", ["index": myIndex])
+                                        eventEmitter("onNodeAcked", ["index": myIndex])
                                     }
                                 }
                             }

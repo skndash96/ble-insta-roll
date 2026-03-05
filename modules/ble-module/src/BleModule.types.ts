@@ -2,8 +2,8 @@ export type LogEventPayload = {
   message: string;
 };
 
-export type SlaveFoundEventPayload = {
-  slaveId: string;
+export type NodeFoundEventPayload = {
+  nodeId: string;
   index: number;
 };
 
@@ -12,13 +12,13 @@ export type BleErrorEventPayload = {
   code: string;
 };
 
-export type SlaveAckedEventPayload = {
+export type NodeAckedEventPayload = {
   index: number;
 };
 
 export type BleModuleEvents = {
-  onSlaveFound: (params: SlaveFoundEventPayload) => void;
+  onNodeFound: (params: NodeFoundEventPayload) => void;
   onBleError: (params: BleErrorEventPayload) => void;
-  onSlaveAcked: (params: SlaveAckedEventPayload) => void;
+  onNodeAcked: (params: NodeAckedEventPayload) => void;
   onLog: (params: LogEventPayload) => void;
 };

@@ -17,15 +17,15 @@ import java.util.UUID
 import kotlinx.coroutines.*
 
 @SuppressLint("MissingPermission")
-class SlaveManager(
+class NodeManager(
         private val bluetoothAdapter: BluetoothAdapter?,
         private val eventEmitter: (String, Map<String, Any>) -> Unit
 ) {
     companion object {
         val SERVICE_UUID: UUID = UUID.fromString("0000180D-0000-1000-8000-00805f9b34fb")
         const val MANUFACTURER_ID = 0xFFFF
-        const val BURST_DURATION_MS = 100L
-        const val SCAN_TIMEOUT_MS = 2000L
+        const val BURST_DURATION_MS = 500L // 500ms to send enough packets
+        const val SCAN_TIMEOUT_MS = 2000L // 2s to scan for hub ACK
     }
 
     private var advertisingSetCallback: AdvertisingSetCallback? = null
@@ -33,11 +33,11 @@ class SlaveManager(
     private var loopJob: Job? = null
     private val scope = CoroutineScope(Dispatchers.Default + Job())
 
-    private var masterSessionId: UUID? = null
+    private var hubSessionId: UUID? = null
     private var myIdHash: ByteArray? = null
     private var myIndex: Int = -1
 
-    fun startSlaveFlow(
+    fun startNodeFlow(
             sessionIdStr: String,
             myIdHashStr: String,
             bitmapIndex: Int,
@@ -51,7 +51,7 @@ class SlaveManager(
         }
 
         try {
-            masterSessionId = UUID.fromString(sessionIdStr)
+            hubSessionId = UUID.fromString(sessionIdStr)
             myIdHash = myIdHashStr.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
             if (myIdHash!!.size != 32)
                     throw IllegalArgumentException("Hash must be 32 bytes (64 hex chars)")
@@ -62,11 +62,11 @@ class SlaveManager(
         }
 
         promise.resolve(true)
-        eventEmitter("onLog", mapOf("message" to "Slave Flow started"))
+        eventEmitter("onLog", mapOf("message" to "Node Flow started"))
         startRetryLoop()
     }
 
-    fun stopSlaveFlow(promise: Promise) {
+    fun stopNodeFlow(promise: Promise) {
         loopJob?.cancel()
         loopJob = null
         stopScanningAndAdvertising()
@@ -80,25 +80,25 @@ class SlaveManager(
                         val delayMs =
                         (Math.random() * 2000).toLong() +
                         (Math.random() * myIndex * 100).toLong()
-                        eventEmitter("onLog", mapOf("message" to "Slave retrying in $delayMs ms"))
+                        eventEmitter("onLog", mapOf("message" to "Node retrying in $delayMs ms"))
                         delay(delayMs)
 
                         // 1. Advertise 3 times (approx 60-80ms)
-                        eventEmitter("onLog", mapOf("message" to "Slave starting burst"))
+                        eventEmitter("onLog", mapOf("message" to "Node starting burst"))
                         advertiseBurst()
 
-                        // Wait for burst to finish and master to process
+                        // Wait for burst to finish and hub to process
                         delay(200)
 
-                        // 2. Scan for master ACK
-                        eventEmitter("onLog", mapOf("message" to "Slave scanning for ACK"))
-                        val acked = scanForMasterAck()
+                        // 2. Scan for hub ACK
+                        eventEmitter("onLog", mapOf("message" to "Node scanning for ACK"))
+                        val acked = scanForHubAck()
 
                         if (acked) {
-                            eventEmitter("onSlaveAcked", mapOf("index" to myIndex))
+                            eventEmitter("onNodeAcked", mapOf("index" to myIndex))
                             break
                         } else {
-                            eventEmitter("onLog", mapOf("message" to "Slave did not receive ACK"))
+                            eventEmitter("onLog", mapOf("message" to "Node did not receive ACK"))
                             delay((Math.random() * 1000).toLong())
                         }
                     }
@@ -130,17 +130,16 @@ class SlaveManager(
         advertisingSetCallback = object : AdvertisingSetCallback() {}
         advertiser.startAdvertisingSet(parameters, data, null, null, null, advertisingSetCallback)
 
-        // Let it run for ~100ms to send around 3-4 packets
         delay(BURST_DURATION_MS)
 
         advertiser.stopAdvertisingSet(advertisingSetCallback)
         advertisingSetCallback = null
     }
 
-    private suspend fun scanForMasterAck(): Boolean = suspendCancellableCoroutine { continuation ->
+    private suspend fun scanForHubAck(): Boolean = suspendCancellableCoroutine { continuation ->
         val scanner = bluetoothAdapter?.bluetoothLeScanner
         if (scanner == null) {
-            eventEmitter("onLog", mapOf("message" to "Slave failed to scan for ACK"))
+            eventEmitter("onLog", mapOf("message" to "Node failed to scan for ACK"))
             if (continuation.isActive) continuation.resumeWith(Result.success(false))
             return@suspendCancellableCoroutine
         }
@@ -161,7 +160,7 @@ class SlaveManager(
         scanCallback =
                 object : ScanCallback() {
                     override fun onScanResult(callbackType: Int, result: ScanResult?) {
-                        eventEmitter("onLog", mapOf("message" to "FOUND master ${result?.scanRecord?.getManufacturerSpecificData(MANUFACTURER_ID)?.size}"))
+                        eventEmitter("onLog", mapOf("message" to "FOUND hub ${result?.scanRecord?.getManufacturerSpecificData(MANUFACTURER_ID)?.size}"))
                         result?.scanRecord?.let { record ->
                             val mfData = record.getManufacturerSpecificData(MANUFACTURER_ID)
                             if (mfData != null && mfData.size >= 34
@@ -171,14 +170,14 @@ class SlaveManager(
                                 val leastSigBits = buffer.long
                                 val scannedUuid = UUID(mostSigBits, leastSigBits)
 
-                                if (scannedUuid == masterSessionId) {
+                                if (scannedUuid == hubSessionId) {
                                     buffer.long // skip startedAt
                                     buffer.long // skip endsAt
-                                    val slaveCount = buffer.get().toInt()
+                                    val nodeCount = buffer.get().toInt()
 
-                                    if (myIndex < slaveCount) {
+                                    if (myIndex < nodeCount) {
                                         val bitmapBytes =
-                                                ByteArray(Math.ceil(slaveCount / 8.0).toInt())
+                                                ByteArray(Math.ceil(nodeCount / 8.0).toInt())
                                         buffer.get(bitmapBytes)
 
                                         val byteIndex = myIndex / 8

@@ -23,14 +23,14 @@ class BleModule : Module() {
   private var advertiseCallback: AdvertiseCallback? = null
   private var advertisingSetCallback: AdvertisingSetCallback? = null
 
-  private var masterManager: MasterManager? = null
-  private var slaveManager: SlaveManager? = null
+  private var hubManager: HubManager? = null
+  private var nodeManager: NodeManager? = null
 
   @SuppressLint("MissingPermission")
   override fun definition() = ModuleDefinition {
     Name("BleModule")
 
-    Events("onSlaveFound", "onBleError", "onSlaveAcked", "onLog")
+    Events("onNodeFound", "onBleError", "onNodeAcked", "onLog")
 
     OnCreate {
       val bluetoothManager =
@@ -79,37 +79,37 @@ class BleModule : Module() {
       }
     }
 
-    AsyncFunction("startMasterFlow") {
+    AsyncFunction("startHubFlow") {
             sessionId: String,
             startedAt: Long,
             endsAt: Long,
-            slaveCount: Int,
+            nodeCount: Int,
             promise: Promise ->
-      if (masterManager == null) {
-        masterManager = MasterManager(bluetoothAdapter) { name, args -> sendEvent(name, args) }
+      if (hubManager == null) {
+        hubManager = HubManager(bluetoothAdapter) { name, args -> sendEvent(name, args) }
       }
-      masterManager?.startMasterFlow(sessionId, startedAt, endsAt, slaveCount, promise)
+      hubManager?.startHubFlow(sessionId, startedAt, endsAt, nodeCount, promise)
     }
 
-    AsyncFunction("stopMasterFlow") { promise: Promise ->
-      masterManager?.stopMasterFlow(promise)
-      masterManager = null
+    AsyncFunction("stopHubFlow") { promise: Promise ->
+      hubManager?.stopHubFlow(promise)
+      hubManager = null
     }
 
-    AsyncFunction("startSlaveFlow") {
+    AsyncFunction("startNodeFlow") {
             sessionId: String,
             myIdHash: String,
             bitmapIndex: Int,
             promise: Promise ->
-      if (slaveManager == null) {
-        slaveManager = SlaveManager(bluetoothAdapter) { name, args -> sendEvent(name, args) }
+      if (nodeManager == null) {
+        nodeManager = NodeManager(bluetoothAdapter) { name, args -> sendEvent(name, args) }
       }
-      slaveManager?.startSlaveFlow(sessionId, myIdHash, bitmapIndex, promise)
+      nodeManager?.startNodeFlow(sessionId, myIdHash, bitmapIndex, promise)
     }
 
-    AsyncFunction("stopSlaveFlow") { promise: Promise ->
-      slaveManager?.stopSlaveFlow(promise)
-      slaveManager = null
+    AsyncFunction("stopNodeFlow") { promise: Promise ->
+      nodeManager?.stopNodeFlow(promise)
+      nodeManager = null
     }
   }
 }

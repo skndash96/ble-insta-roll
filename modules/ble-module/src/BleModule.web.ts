@@ -9,16 +9,16 @@ class BleModule extends NativeModule<BleModuleEvents> {
   async isExtendedAdvertisingSupported(): Promise<boolean> {
     return false;
   }
-  async startMasterFlow(sessionId: string, startedAt: number, endsAt: number, slaveCount: number): Promise<boolean> {
+  async startHubFlow(sessionId: string, startedAt: number, endsAt: number, nodeCount: number): Promise<boolean> {
     throw new Error('BleModule is not supported on web');
   }
-  async stopMasterFlow(): Promise<boolean> {
+  async stopHubFlow(): Promise<boolean> {
     return true;
   }
-  async startSlaveFlow(sessionId: string, myIdHash: string, bitmapIndex: number): Promise<boolean> {
+  async startNodeFlow(sessionId: string, myIdHash: string, bitmapIndex: number): Promise<boolean> {
     throw new Error('BleModule is not supported on web');
   }
-  async stopSlaveFlow(): Promise<boolean> {
+  async stopNodeFlow(): Promise<boolean> {
     return true;
   }
 };

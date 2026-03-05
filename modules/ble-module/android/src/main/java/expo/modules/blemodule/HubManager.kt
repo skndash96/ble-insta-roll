@@ -18,7 +18,7 @@ import java.util.UUID
 import kotlinx.coroutines.*
 
 @SuppressLint("MissingPermission")
-class MasterManager(
+class HubManager(
         private val bluetoothAdapter: BluetoothAdapter?,
         private val eventEmitter: (String, Map<String, Any>) -> Unit
 ) {
@@ -37,11 +37,11 @@ class MasterManager(
     private var sessionId: UUID? = null
     private var startedAt: Long = 0
     private var endsAt: Long = 0
-    private var slaveCount: Int = 0
+    private var nodeCount: Int = 0
     private lateinit var bitmap: ByteArray
 
     // Hardcoded roster for now: map of hash(sessionId + email) -> Pair(email, bitmapIndex)
-    private val slaveRoster =
+    private val nodeRoster =
             mapOf(
                     "543b0cd3544d4fa7a450a5d904cd5c6dd1ee61ea2ba79118814b021ea1e03938" to
                             Pair("test1@example.com", 0),
@@ -49,11 +49,11 @@ class MasterManager(
                             Pair("test2@example.com", 1)
             )
 
-    fun startMasterFlow(
+    fun startHubFlow(
             sessionIdStr: String,
             startedAt: Long,
             endsAt: Long,
-            slaveCount: Int,
+            nodeCount: Int,
             promise: Promise
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
@@ -72,20 +72,20 @@ class MasterManager(
                 }
         this.startedAt = startedAt
         this.endsAt = endsAt
-        this.slaveCount = slaveCount
+        this.nodeCount = nodeCount
 
         // TODO: bitmapSize restriction
-        val bitmapSize = Math.ceil(slaveCount / 8.0).toInt()
+        val bitmapSize = Math.ceil(nodeCount / 8.0).toInt()
         this.bitmap = ByteArray(bitmapSize)
 
-        eventEmitter("onLog", mapOf("message" to "Master Flow started"))
+        eventEmitter("onLog", mapOf("message" to "Hub Flow started"))
 
         startScanning()
         startAdvertising(promise)
         // promise.resolve(true)
     }
 
-    fun stopMasterFlow(promise: Promise) {
+    fun stopHubFlow(promise: Promise) {
         updateJob?.cancel()
         updateJob = null
 
@@ -121,40 +121,41 @@ class MasterManager(
                 .setManufacturerData(MANUFACTURER_ID, ByteArray(0), ByteArray(0))
                 .build()
 
-        eventEmitter("onLog", mapOf("message" to "Master started scanning"))
+        eventEmitter("onLog", mapOf("message" to "Hub started scanning"))
 
         scanCallback =
                 object : ScanCallback() {
                     override fun onScanResult(callbackType: Int, result: ScanResult?) {
+                        eventEmitter("onLog", mapOf("message" to "Node found (RSSI: ${result?.rssi})"))
                         result?.scanRecord?.let { record ->
                             val mfData = record.getManufacturerSpecificData(MANUFACTURER_ID)
                             if (mfData != null && mfData.size >= 32) { // 32 bytes SHA256
                                 val buffer = ByteBuffer.wrap(mfData)
-                                val slaveHashBytes = ByteArray(32)
-                                buffer.get(slaveHashBytes)
-                                val slaveHashString =
-                                        slaveHashBytes.joinToString("") { "%02x".format(it) }
+                                val nodeHashBytes = ByteArray(32)
+                                buffer.get(nodeHashBytes)
+                                val nodeHashString =
+                                        nodeHashBytes.joinToString("") { "%02x".format(it) }
 
-                                val studentInfo = slaveRoster[slaveHashString]
+                                val studentInfo = nodeRoster[nodeHashString]
                                 if (studentInfo != null) {
                                     val email = studentInfo.first
                                     val index = studentInfo.second
 
-                                    if (index < slaveCount) {
+                                    if (index < nodeCount) {
                                         setBitmapBit(index)
                                         eventEmitter(
-                                                "onSlaveFound",
+                                                "onNodeFound",
                                                 mapOf(
-                                                        "slaveId" to slaveHashString,
+                                                        "nodeId" to nodeHashString,
                                                         "email" to email,
                                                         "index" to index
                                                 )
                                         )
                                     } else {
-                                        eventEmitter("onLog", mapOf("message" to "Slave index out of bounds"))
+                                        eventEmitter("onLog", mapOf("message" to "Node index out of bounds"))
                                     }
                                 } else {
-                                    eventEmitter("onLog", mapOf("message" to "Slave not found in roster"))
+                                    eventEmitter("onLog", mapOf("message" to "Node not found in roster"))
                                 }
                             }
                         }
@@ -206,7 +207,7 @@ class MasterManager(
                 advertisingSetCallback
         )
 
-        eventEmitter("onLog", mapOf("message" to "Master started advertising"))
+        eventEmitter("onLog", mapOf("message" to "Hub started advertising"))
     }
 
     private fun startPeriodicPayloadUpdate(advertisingSet: AdvertisingSet?) {
@@ -225,7 +226,7 @@ class MasterManager(
         buffer.putLong(sessionId!!.leastSignificantBits)
         buffer.putLong(startedAt)
         buffer.putLong(endsAt)
-        buffer.put(slaveCount.toByte())
+        buffer.put(nodeCount.toByte())
         buffer.put(bitmap)
 
         return AdvertiseData.Builder()

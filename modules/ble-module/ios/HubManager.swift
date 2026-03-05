@@ -2,7 +2,7 @@ import CoreBluetooth
 import ExpoModulesCore
 import Foundation
 
-class MasterManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDelegate {
+class HubManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDelegate {
     // Top-Level Constants
     private let SERVICE_UUID_STR = "0000180D-0000-1000-8000-00805F9B34FB"
     private let MANUFACTURER_ID: UInt16 = 0xFFFF
@@ -16,11 +16,11 @@ class MasterManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDele
     private var sessionId: UUID?
     private var startedAt: Int64 = 0
     private var endsAt: Int64 = 0
-    private var slaveCount: Int = 0
+    private var nodeCount: Int = 0
     private var bitmap: [UInt8] = []
     
     // Hardcoded roster for now: map of hash(sessionId + email) -> (email, bitmapIndex)
-    private let slaveRoster: [String: (String, Int)] = [
+    private let nodeRoster: [String: (String, Int)] = [
         "543b0cd3544d4fa7a450a5d904cd5c6dd1ee61ea2ba79118814b021ea1e03938": ("test1@example.com", 0),
         "4f2178db8eaf3f495bcbff48c9a417365c6baa435c2820a878fc72ba3c393005": ("test2@example.com", 1)
     ]
@@ -35,7 +35,7 @@ class MasterManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDele
         self.peripheralManager = CBPeripheralManager(delegate: self, queue: nil)
     }
     
-    func startMasterFlow(sessionIdStr: String, startedAt: Int64, endsAt: Int64, slaveCount: Int, promise: Promise) {
+    func startHubFlow(sessionIdStr: String, startedAt: Int64, endsAt: Int64, nodeCount: Int, promise: Promise) {
         guard let uuid = UUID(uuidString: sessionIdStr) else {
             promise.reject("ERR_ARGS", "Invalid session UUID")
             return
@@ -44,19 +44,19 @@ class MasterManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDele
         self.sessionId = uuid
         self.startedAt = startedAt
         self.endsAt = endsAt
-        self.slaveCount = slaveCount
+        self.nodeCount = nodeCount
         
-        let bitmapSize = Int(ceil(Double(slaveCount) / 8.0))
+        let bitmapSize = Int(ceil(Double(nodeCount) / 8.0))
         self.bitmap = Array(repeating: 0, count: bitmapSize)
         
         self.startPromise = promise
         
-        eventEmitter("onLog", ["message": "Master Flow started"])
+        eventEmitter("onLog", ["message": "Hub Flow started"])
         
         startScanningAndAdvertising()
     }
     
-    func stopMasterFlow(promise: Promise) {
+    func stopHubFlow(promise: Promise) {
         updateTimer?.invalidate()
         updateTimer = nil
         
@@ -76,14 +76,14 @@ class MasterManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDele
     }
     
     private func startActualScanning() {
-        eventEmitter("onLog", ["message": "Master started scanning"])
+        eventEmitter("onLog", ["message": "Hub started scanning"])
         // We scan for specific service to catch manufacturer data and reduce wakeups
         let serviceUUID = CBUUID(string: SERVICE_UUID_STR)
         centralManager.scanForPeripherals(withServices: [serviceUUID], options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
     }
     
     private func startActualAdvertising() {
-        eventEmitter("onLog", ["message": "Master started advertising"])
+        eventEmitter("onLog", ["message": "Hub started advertising"])
         // Will start initially, then timer updates it
         updateAdvertisement()
         
@@ -101,7 +101,7 @@ class MasterManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDele
     private func updateAdvertisement() {
         guard peripheralManager.state == .poweredOn, let sessionId = sessionId else { return }
         
-        eventEmitter("onLog", ["message": "Master payload tick"])
+        eventEmitter("onLog", ["message": "Hub payload tick"])
         
         peripheralManager.stopAdvertising()
         
@@ -129,7 +129,7 @@ class MasterManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDele
         var endsAtBe = endsAt.bigEndian
         mfData.append(Data(bytes: &endsAtBe, count: MemoryLayout<Int64>.size))
         
-        var sc = UInt8(slaveCount)
+        var sc = UInt8(nodeCount)
         mfData.append(Data(bytes: &sc, count: 1))
         
         mfData.append(contentsOf: bitmap)
@@ -168,14 +168,14 @@ class MasterManager: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDele
                 let hashData = manufacturerData.subdata(in: 2..<34)
                 let hashStr = hashData.map { String(format: "%02x", $0) }.joined()
                 
-                if let studentInfo = slaveRoster[hashStr] {
+                if let studentInfo = nodeRoster[hashStr] {
                     let email = studentInfo.0
                     let index = studentInfo.1
                     
-                    if index < slaveCount {
+                    if index < nodeCount {
                         setBitmapBit(index)
-                        eventEmitter("onSlaveFound", [
-                            "slaveId": hashStr,
+                        eventEmitter("onNodeFound", [
+                            "nodeId": hashStr,
                             "email": email,
                             "index": index
                         ])

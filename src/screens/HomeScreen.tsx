@@ -52,8 +52,8 @@ export default function HomeScreen() {
 
     return () => {
       // Cleanup on unmount
-      if (isScanning) BleModule.stopMasterFlow();
-      if (isAdvertising) BleModule.stopSlaveFlow();
+      if (isScanning) BleModule.stopHubFlow();
+      if (isAdvertising) BleModule.stopNodeFlow();
       if (subscription) subscription.remove();
       errorSub.remove();
       logSub.remove();
@@ -69,71 +69,71 @@ export default function HomeScreen() {
   const MOCK_EMAIL = "test1@example.com"
   const MOCK_BITMAP_IDX = 0
 
-  const toggleMaster = async () => {
+  const toggleHub = async () => {
     if (isScanning) {
       try {
-        await BleModule.stopMasterFlow();
+        await BleModule.stopHubFlow();
         if (subscription) {
           subscription.remove();
           setSubscription(null);
         }
         setIsScanning(false);
-        addLog('Stopped master flow.');
+        addLog('Stopped hub flow.');
       } catch (e: any) {
-        addLog(`Error stopping master: ${e.message}`);
-        Alert.alert('Master Stop Error', e.message);
+        addLog(`Error stopping hub: ${e.message}`);
+        Alert.alert('Hub Stop Error', e.message);
       }
     } else {
       try {
-        addLog('Starting Master Flow...');
-        await BleModule.startMasterFlow(MOCK_SESSION_ID, Date.now(), Date.now() + 60000, MOCK_SLAVE_COUNT);
+        addLog('Starting Hub Flow...');
+        await BleModule.startHubFlow(MOCK_SESSION_ID, Date.now(), Date.now() + 60000, MOCK_SLAVE_COUNT);
         setIsScanning(true);
-        addLog('Started master flow successfully.');
+        addLog('Started hub flow successfully.');
         
-        const sub = BleModule.addListener('onSlaveFound', (event) => {
-          addLog(`Slave Found: Index ${event.index} / Hash ${event.slaveId.substring(0, 8)}...`);
+        const sub = BleModule.addListener('onNodeFound', (event) => {
+          addLog(`Node Found: Index ${event.index} / Hash ${event.nodeId.substring(0, 8)}...`);
         });
         setSubscription(sub);
       } catch (e: any) {
-        addLog(`Error starting master: ${e.message}`);
-        Alert.alert('Master Start Error', e.message);
+        addLog(`Error starting hub: ${e.message}`);
+        Alert.alert('Hub Start Error', e.message);
       }
     }
   };
 
-  const toggleSlave = async () => {
+  const toggleNode = async () => {
     if (isAdvertising) {
       try {
-        await BleModule.stopSlaveFlow();
+        await BleModule.stopNodeFlow();
         if (subscription) {
           subscription.remove();
           setSubscription(null);
         }
         setIsAdvertising(false);
-        addLog('Stopped slave flow.');
+        addLog('Stopped node flow.');
       } catch (e: any) {
-        addLog(`Error stopping slave: ${e.message}`);
-        Alert.alert('Slave Stop Error', e.message);
+        addLog(`Error stopping node: ${e.message}`);
+        Alert.alert('Node Stop Error', e.message);
       }
     } else {
       try {
         const tokenHash = await sha256(MOCK_SESSION_ID + MOCK_EMAIL);
-        addLog(`Starting Slave Flow (Index ${MOCK_BITMAP_IDX}, Hash ${tokenHash.substring(0, 8)})`);
+        addLog(`Starting Node Flow (Index ${MOCK_BITMAP_IDX}, Hash ${tokenHash.substring(0, 8)})`);
         
-        const sub = BleModule.addListener('onSlaveAcked', (event) => {
-          addLog(`Slave Acked! Master recognized index ${event.index}.`);
+        const sub = BleModule.addListener('onNodeAcked', (event) => {
+          addLog(`Node Acked! Hub recognized index ${event.index}.`);
           setIsAdvertising(false);
           sub.remove();
           setSubscription(null);
         });
         setSubscription(sub);
 
-        await BleModule.startSlaveFlow(MOCK_SESSION_ID, tokenHash, MOCK_BITMAP_IDX);
+        await BleModule.startNodeFlow(MOCK_SESSION_ID, tokenHash, MOCK_BITMAP_IDX);
         setIsAdvertising(true);
-        addLog('Started slave flow successfully.');
+        addLog('Started node flow successfully.');
       } catch (e: any) {
-        addLog(`Error starting slave: ${e.message}`);
-        Alert.alert('Slave Start Error', e.message);
+        addLog(`Error starting node: ${e.message}`);
+        Alert.alert('Node Start Error', e.message);
       }
     }
   };
@@ -171,19 +171,19 @@ export default function HomeScreen() {
       <View style={styles.buttonContainer}>
         <TouchableOpacity
           style={[styles.button, isScanning ? styles.buttonDanger : styles.buttonPrimary]}
-          onPress={toggleMaster}
+          onPress={toggleHub}
         >
           <Text style={styles.buttonText}>
-            {isScanning ? "Stop Master (Scan)" : "Start Master (Scan)"}
+            {isScanning ? "Stop Hub (Scan)" : "Start Hub (Scan)"}
           </Text>
         </TouchableOpacity>
         <View style={styles.spacer} />
         <TouchableOpacity
           style={[styles.button, isAdvertising ? styles.buttonDanger : styles.buttonPrimary]}
-          onPress={toggleSlave}
+          onPress={toggleNode}
         >
           <Text style={styles.buttonText}>
-            {isAdvertising ? "Stop Slave (Broadcast)" : "Start Slave (Broadcast)"}
+            {isAdvertising ? "Stop Node (Broadcast)" : "Start Node (Broadcast)"}
           </Text>
         </TouchableOpacity>
       </View>

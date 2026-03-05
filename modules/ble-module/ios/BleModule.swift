@@ -2,12 +2,12 @@ import CoreBluetooth
 import ExpoModulesCore
 
 public class BleModule: Module {
-  private var masterManager: MasterManager?
-  private var slaveManager: SlaveManager?
+  private var hubManager: HubManager?
+  private var nodeManager: NodeManager?
 
   public func definition() -> ModuleDefinition {
     Name("BleModule")
-    Events("onSlaveFound", "onBleError", "onSlaveAcked", "onLog")
+    Events("onNodeFound", "onBleError", "onNodeAcked", "onLog")
 
     AsyncFunction("requestPermissions") { (promise: Promise) in
       // iOS permissions are handled automatically via Info.plist and system prompts
@@ -23,33 +23,33 @@ public class BleModule: Module {
       }
     }
 
-    AsyncFunction("startMasterFlow") { (sessionId: String, startedAt: Int, endsAt: Int, slaveCount: Int, promise: Promise) in
-      if self.masterManager == nil {
-        self.masterManager = MasterManager { [weak self] eventName, params in
+    AsyncFunction("startHubFlow") { (sessionId: String, startedAt: Int, endsAt: Int, nodeCount: Int, promise: Promise) in
+      if self.hubManager == nil {
+        self.hubManager = HubManager { [weak self] eventName, params in
           self?.sendEvent(eventName, params)
         }
       }
-      self.masterManager?.startMasterFlow(
+      self.hubManager?.startHubFlow(
         sessionIdStr: sessionId,
         startedAt: Int64(startedAt),
         endsAt: Int64(endsAt),
-        slaveCount: slaveCount,
+        nodeCount: nodeCount,
         promise: promise
       )
     }
 
-    AsyncFunction("stopMasterFlow") { (promise: Promise) in
-      self.masterManager?.stopMasterFlow(promise: promise)
-      self.masterManager = nil
+    AsyncFunction("stopHubFlow") { (promise: Promise) in
+      self.hubManager?.stopHubFlow(promise: promise)
+      self.hubManager = nil
     }
 
-    AsyncFunction("startSlaveFlow") { (sessionId: String, myIdHash: String, bitmapIndex: Int, promise: Promise) in
-      if self.slaveManager == nil {
-        self.slaveManager = SlaveManager { [weak self] eventName, params in
+    AsyncFunction("startNodeFlow") { (sessionId: String, myIdHash: String, bitmapIndex: Int, promise: Promise) in
+      if self.nodeManager == nil {
+        self.nodeManager = NodeManager { [weak self] eventName, params in
           self?.sendEvent(eventName, params)
         }
       }
-      self.slaveManager?.startSlaveFlow(
+      self.nodeManager?.startNodeFlow(
         sessionIdStr: sessionId,
         myIdHashStr: myIdHash,
         bitmapIndex: bitmapIndex,
@@ -57,9 +57,9 @@ public class BleModule: Module {
       )
     }
 
-    AsyncFunction("stopSlaveFlow") { (promise: Promise) in
-      self.slaveManager?.stopSlaveFlow(promise: promise)
-      self.slaveManager = nil
+    AsyncFunction("stopNodeFlow") { (promise: Promise) in
+      self.nodeManager?.stopNodeFlow(promise: promise)
+      self.nodeManager = nil
     }
   }
 }
