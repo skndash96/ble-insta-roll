@@ -66,8 +66,8 @@ export default function HomeScreen() {
 
   const MOCK_SLAVE_COUNT = 5;
   const MOCK_SESSION_ID = "123e4567-e89b-12d3-a456-426614174000";
-  const MOCK_EMAIL = "test1@example.com"
-  const MOCK_BITMAP_IDX = 0
+  const MOCK_EMAIL = "test2@example.com"
+  const MOCK_BITMAP_IDX = 1
 
   const toggleHub = async () => {
     if (isScanning) {

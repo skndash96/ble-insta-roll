@@ -15,16 +15,14 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import java.util.UUID
 
 class BleModule : Module() {
-  private val SERVICE_UUID = UUID.fromString("0000180D-0000-1000-8000-00805f9b34fb")
-  private val MANUFACTURER_ID = 0xFFFF
 
   private var bluetoothAdapter: BluetoothAdapter? = null
   private var scanCallback: ScanCallback? = null
   private var advertiseCallback: AdvertiseCallback? = null
   private var advertisingSetCallback: AdvertisingSetCallback? = null
 
-  private var hubManager: HubManager? = null
-  private var nodeManager: NodeManager? = null
+  private var hubLogic: expo.modules.blemodule.logic.HubAppLogic? = null
+  private var nodeLogic: expo.modules.blemodule.logic.NodeAppLogic? = null
 
   @SuppressLint("MissingPermission")
   override fun definition() = ModuleDefinition {
@@ -85,15 +83,15 @@ class BleModule : Module() {
             endsAt: Long,
             nodeCount: Int,
             promise: Promise ->
-      if (hubManager == null) {
-        hubManager = HubManager(bluetoothAdapter) { name, args -> sendEvent(name, args) }
+      if (hubLogic == null) {
+        hubLogic = expo.modules.blemodule.logic.HubAppLogic(bluetoothAdapter) { name, args -> sendEvent(name, args) }
       }
-      hubManager?.startHubFlow(sessionId, startedAt, endsAt, nodeCount, promise)
+      hubLogic?.startHubFlow(sessionId, startedAt, endsAt, nodeCount, promise)
     }
 
     AsyncFunction("stopHubFlow") { promise: Promise ->
-      hubManager?.stopHubFlow(promise)
-      hubManager = null
+      hubLogic?.stopHubFlow(promise)
+      hubLogic = null
     }
 
     AsyncFunction("startNodeFlow") {
@@ -101,15 +99,15 @@ class BleModule : Module() {
             myIdHash: String,
             bitmapIndex: Int,
             promise: Promise ->
-      if (nodeManager == null) {
-        nodeManager = NodeManager(bluetoothAdapter) { name, args -> sendEvent(name, args) }
+      if (nodeLogic == null) {
+        nodeLogic = expo.modules.blemodule.logic.NodeAppLogic(bluetoothAdapter) { name, args -> sendEvent(name, args) }
       }
-      nodeManager?.startNodeFlow(sessionId, myIdHash, bitmapIndex, promise)
+      nodeLogic?.startNodeFlow(sessionId, myIdHash, bitmapIndex, promise)
     }
 
     AsyncFunction("stopNodeFlow") { promise: Promise ->
-      nodeManager?.stopNodeFlow(promise)
-      nodeManager = null
+      nodeLogic?.stopNodeFlow(promise)
+      nodeLogic = null
     }
   }
 }

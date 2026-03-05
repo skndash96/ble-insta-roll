@@ -2,8 +2,8 @@ import CoreBluetooth
 import ExpoModulesCore
 
 public class BleModule: Module {
-  private var hubManager: HubManager?
-  private var nodeManager: NodeManager?
+  private var hubLogic: HubAppLogic?
+  private var nodeLogic: NodeAppLogic?
 
   public func definition() -> ModuleDefinition {
     Name("BleModule")
@@ -24,12 +24,12 @@ public class BleModule: Module {
     }
 
     AsyncFunction("startHubFlow") { (sessionId: String, startedAt: Int, endsAt: Int, nodeCount: Int, promise: Promise) in
-      if self.hubManager == nil {
-        self.hubManager = HubManager { [weak self] eventName, params in
+      if self.hubLogic == nil {
+        self.hubLogic = HubAppLogic { [weak self] eventName, params in
           self?.sendEvent(eventName, params)
         }
       }
-      self.hubManager?.startHubFlow(
+      self.hubLogic?.startHubFlow(
         sessionIdStr: sessionId,
         startedAt: Int64(startedAt),
         endsAt: Int64(endsAt),
@@ -39,17 +39,17 @@ public class BleModule: Module {
     }
 
     AsyncFunction("stopHubFlow") { (promise: Promise) in
-      self.hubManager?.stopHubFlow(promise: promise)
-      self.hubManager = nil
+      self.hubLogic?.stopHubFlow(promise: promise)
+      self.hubLogic = nil
     }
 
     AsyncFunction("startNodeFlow") { (sessionId: String, myIdHash: String, bitmapIndex: Int, promise: Promise) in
-      if self.nodeManager == nil {
-        self.nodeManager = NodeManager { [weak self] eventName, params in
+      if self.nodeLogic == nil {
+        self.nodeLogic = NodeAppLogic { [weak self] eventName, params in
           self?.sendEvent(eventName, params)
         }
       }
-      self.nodeManager?.startNodeFlow(
+      self.nodeLogic?.startNodeFlow(
         sessionIdStr: sessionId,
         myIdHashStr: myIdHash,
         bitmapIndex: bitmapIndex,
@@ -58,8 +58,8 @@ public class BleModule: Module {
     }
 
     AsyncFunction("stopNodeFlow") { (promise: Promise) in
-      self.nodeManager?.stopNodeFlow(promise: promise)
-      self.nodeManager = nil
+      self.nodeLogic?.stopNodeFlow(promise: promise)
+      self.nodeLogic = nil
     }
   }
 }
