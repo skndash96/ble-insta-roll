@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Alert, AppState } from 'react-native';
 import BleModule from '../../modules/ble-module';
 import { EventSubscription } from 'expo-modules-core';
 import { sha256 } from 'react-native-sha256';
@@ -11,6 +11,7 @@ export default function HomeScreen() {
   const [subscription, setSubscription] = useState<EventSubscription | null>(null);
   const [isSupported, setIsSupported] = useState<boolean | null>(null);
   const [permissionsGranted, setPermissionsGranted] = useState<boolean | null>(null);
+  const [bluetoothEnabled, setBluetoothEnabled] = useState<boolean | null>(null);
   const scrollViewRef = useRef<ScrollView>(null);
 
   useEffect(() => {
@@ -26,6 +27,9 @@ export default function HomeScreen() {
         
         addLog('BLE Permissions granted.');
         
+        const isEnabled = await BleModule.isBluetoothEnabled();
+        setBluetoothEnabled(isEnabled);
+        
         // Check for extended advertising support
         const supported = await BleModule.isExtendedAdvertisingSupported();
         setIsSupported(supported);
@@ -40,6 +44,18 @@ export default function HomeScreen() {
       }
     };
     initBle();
+
+    const subscription = AppState.addEventListener('change', nextAppState => {
+      if (nextAppState === 'active') {
+        // Re-check bluetooth when coming to foreground
+         BleModule.isBluetoothEnabled().then((enabled: boolean) => {
+           setBluetoothEnabled(enabled);
+           if (enabled && isSupported === null && permissionsGranted) {
+             initBle(); // Continue initialization if it was stuck
+           }
+         }).catch(console.error);
+      }
+    });
 
     const logSub = BleModule.addListener('onLog', (event) => {
       addLog(`[Native] ${event.message}`);
@@ -57,6 +73,7 @@ export default function HomeScreen() {
       if (subscription) subscription.remove();
       errorSub.remove();
       logSub.remove();
+      subscription.remove();
     };
   }, []);
 
@@ -64,10 +81,35 @@ export default function HomeScreen() {
     setLogs((prev) => [...prev, `[${new Date().toLocaleTimeString()}] ${message}`]);
   };
 
+  const ensureBluetoothEnabled = async (): Promise<boolean> => {
+     try {
+       let isEnabled = await BleModule.isBluetoothEnabled();
+       if (!isEnabled) {
+         addLog('Bluetooth is disabled. Requesting user to enable...');
+         isEnabled = await BleModule.requestEnableBluetooth();
+         if (!isEnabled) {
+            Alert.alert('Bluetooth Required', 'Please enable Bluetooth to use this feature.');
+            addLog('User declined to enable Bluetooth.');
+            return false;
+         }
+       }
+       setBluetoothEnabled(true);
+       
+       if (isSupported === null) {
+          const supported = await BleModule.isExtendedAdvertisingSupported();
+          setIsSupported(supported);
+       }
+       return true;
+     } catch(e) {
+       console.error(e);
+       return false;
+      }
+   };
+
   const MOCK_SLAVE_COUNT = 5;
   const MOCK_SESSION_ID = "123e4567-e89b-12d3-a456-426614174000";
-  const MOCK_EMAIL = "test2@example.com"
-  const MOCK_BITMAP_IDX = 1
+  const MOCK_EMAIL = "test2@example.com";
+  const MOCK_BITMAP_IDX = 1;
 
   const toggleHub = async () => {
     if (isScanning) {
@@ -84,6 +126,9 @@ export default function HomeScreen() {
         Alert.alert('Hub Stop Error', e.message);
       }
     } else {
+      const isBleReady = await ensureBluetoothEnabled();
+      if (!isBleReady) return;
+
       try {
         addLog('Starting Hub Flow...');
         await BleModule.startHubFlow(MOCK_SESSION_ID, Date.now(), Date.now() + 60000, MOCK_SLAVE_COUNT);
@@ -116,6 +161,9 @@ export default function HomeScreen() {
         Alert.alert('Node Stop Error', e.message);
       }
     } else {
+      const isBleReady = await ensureBluetoothEnabled();
+      if (!isBleReady) return;
+
       try {
         const tokenHash = await sha256(MOCK_SESSION_ID + MOCK_EMAIL);
         addLog(`Starting Node Flow (Index ${MOCK_BITMAP_IDX}, Hash ${tokenHash.substring(0, 8)})`);
@@ -165,6 +213,7 @@ export default function HomeScreen() {
       </View>
     );
   }
+
 
   return (
     <View style={styles.container}>

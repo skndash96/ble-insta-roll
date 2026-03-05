@@ -24,6 +24,9 @@ class BleModule : Module() {
   private var hubLogic: expo.modules.blemodule.logic.HubAppLogic? = null
   private var nodeLogic: expo.modules.blemodule.logic.NodeAppLogic? = null
 
+  private var enableBtPromise: Promise? = null
+  private val REQUEST_ENABLE_BT = 6767
+
   @SuppressLint("MissingPermission")
   override fun definition() = ModuleDefinition {
     Name("BleModule")
@@ -35,6 +38,14 @@ class BleModule : Module() {
               appContext.reactContext?.getSystemService(Context.BLUETOOTH_SERVICE) as?
                       BluetoothManager
       bluetoothAdapter = bluetoothManager?.adapter
+    }
+
+    OnActivityResult { _, payload ->
+      if (payload.requestCode == REQUEST_ENABLE_BT) {
+        val isGranted = payload.resultCode == android.app.Activity.RESULT_OK
+        enableBtPromise?.resolve(isGranted)
+        enableBtPromise = null
+      }
     }
 
     AsyncFunction("requestPermissions") { promise: Promise ->
@@ -72,6 +83,22 @@ class BleModule : Module() {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         val supported = bluetoothAdapter?.isLeExtendedAdvertisingSupported == true
         promise.resolve(supported)
+      } else {
+        promise.resolve(false)
+      }
+    }
+
+    AsyncFunction("isBluetoothEnabled") { promise: Promise ->
+      val isEnabled = bluetoothAdapter?.isEnabled == true
+      promise.resolve(isEnabled)
+    }
+
+    AsyncFunction("requestEnableBluetooth") { promise: Promise ->
+      val activity = appContext.currentActivity
+      if (activity != null) {
+        enableBtPromise = promise
+        val intent = android.content.Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)
+        activity.startActivityForResult(intent, REQUEST_ENABLE_BT)
       } else {
         promise.resolve(false)
       }

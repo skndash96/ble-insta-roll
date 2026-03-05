@@ -1,9 +1,32 @@
 import CoreBluetooth
 import ExpoModulesCore
 
+class BleStateChecker: NSObject, CBCentralManagerDelegate {
+    private var centralManager: CBCentralManager!
+    private var resolve: ((Bool) -> Void)?
+    
+    func check(showPrompt: Bool, completion: @escaping (Bool) -> Void) {
+        self.resolve = completion
+        self.centralManager = CBCentralManager(delegate: self, queue: nil, options: [CBCentralManagerOptionShowPowerAlertKey: showPrompt])
+        
+        if centralManager.state != .unknown && centralManager.state != .resetting {
+            completion(centralManager.state == .poweredOn)
+            self.resolve = nil
+        }
+    }
+    
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        if central.state != .unknown && central.state != .resetting {
+            resolve?(central.state == .poweredOn)
+            resolve = nil
+        }
+    }
+}
+
 public class BleModule: Module {
   private var hubLogic: HubAppLogic?
   private var nodeLogic: NodeAppLogic?
+  private var stateChecker: BleStateChecker?
 
   public func definition() -> ModuleDefinition {
     Name("BleModule")
@@ -20,6 +43,22 @@ public class BleModule: Module {
         promise.resolve(supported)
       } else {
         promise.resolve(false)
+      }
+    }
+
+    AsyncFunction("isBluetoothEnabled") { (promise: Promise) in
+      self.stateChecker = BleStateChecker()
+      self.stateChecker?.check(showPrompt: false) { isEnabled in
+        promise.resolve(isEnabled)
+        self.stateChecker = nil
+      }
+    }
+
+    AsyncFunction("requestEnableBluetooth") { (promise: Promise) in
+      self.stateChecker = BleStateChecker()
+      self.stateChecker?.check(showPrompt: true) { isEnabled in
+        promise.resolve(isEnabled)
+        self.stateChecker = nil
       }
     }
 
